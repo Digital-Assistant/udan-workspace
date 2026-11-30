@@ -38,24 +38,26 @@ repos:
     url: https://github.com/Digital-Assistant/Digital_Assistant_Client.git
     branch: dev
     visibility: public
-    # Needs Node 22. Public settings come from environments/local.env (gitignored). A missing file is created
-    # from environments/env.example; an existing file is never overwritten. Output: build/.
+    # Needs Node 22. Public settings come from environments/local.env (gitignored). The build seeds the
+    # local-stack values when they are empty (scripts/seed-dev-env.mjs) and never overwrites a value you set.
+    # Output: build/.
     # Source: AGENTS.md "npm ci (or npm install), then ... npm run build", package.json scripts.
-    build: '[ -f environments/local.env ] || cp environments/env.example environments/local.env; npm ci && npm run build'
+    build: 'node "${UDAN_WORKSPACE:-..}/scripts/seed-dev-env.mjs" client && npm ci && npm run build'
     needs: node npm
-    # webpack in watch mode; reload the extension on chrome://extensions after each rebuild.
+    # webpack in watch mode; the run command seeds the env first; reload the extension on chrome://extensions
+    # after each rebuild.
     # Source: README.md "Developers: build and load your own copy", package.json "start".
-    run: npm start
+    run: 'node "${UDAN_WORKSPACE:-..}/scripts/seed-dev-env.mjs" client && npm start'
 
   - name: sdk
     path: Digital-Assistant-SDK
     url: https://github.com/Digital-Assistant/Digital-Assistant-SDK.git
     branch: dev
     visibility: public
-    # Needs Node 22. Settings come from environments/local.env (gitignored). A missing file is created from
-    # environments/local.env.example; an existing file is never overwritten.
+    # Needs Node 22. Settings come from environments/local.env (gitignored). The build seeds the local-stack
+    # values when they are empty (scripts/seed-dev-env.mjs) and never overwrites a value you set.
     # Output: dist/. Source: README.md "Development", package.json scripts.
-    build: '[ -f environments/local.env ] || cp environments/local.env.example environments/local.env; npm ci && npm run build'
+    build: 'node "${UDAN_WORKSPACE:-..}/scripts/seed-dev-env.mjs" sdk && npm ci && npm run build'
     needs: node npm
     # Watch build (--env build=local --mode=development). Source: AGENTS.md, package.json "start".
-    run: npm start
+    run: 'node "${UDAN_WORKSPACE:-..}/scripts/seed-dev-env.mjs" sdk && npm start'

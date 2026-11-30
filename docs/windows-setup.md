@@ -63,6 +63,12 @@ wsl -d Ubuntu -- bash -lc 'source ~/.config/udan/env.sh; cd "<workspace>/Digital
 wsl -d Ubuntu -- bash -lc 'source ~/.config/udan/env.sh; cd "<workspace>/Digital_Assistant_Client" && npm start'
 ```
 
+`.\udan.ps1 bootstrap` seeds the local-stack settings in `Digital_Assistant_Client/environments/local.env` (and
+the SDK's) through `scripts/seed-dev-env.mjs`, so the Client can sign in and reach the local Server. It fills only
+empty values and never overwrites a value you set. If the Client was built before that step, run
+`.\udan.ps1 bootstrap client` (or the seeder) once, rebuild, then reload the unpacked extension on
+`chrome://extensions`.
+
 A healthy Server answers HTTP 401 on `/api` without a token, and the `UDAN-Realm` header is required:
 
 ```powershell
@@ -81,6 +87,8 @@ Stop the infrastructure with `.\udan.ps1 down`. `.\udan.ps1 clean` deletes all l
 | `.gitignore` | Allow `/.gitattributes` and `/udan.ps1` | The allow-list hid the new files; without this they would not be tracked. |
 | `scripts/fix-line-endings.sh` | New | One-time repair for a checkout that already has CRLF (rewrites tracked files to LF and refreshes the index). |
 | `scripts/setup-wsl-toolchain.sh` | New | Installs jq, JDK 21 (Temurin) and Node 22 into `~/.local/udan` without sudo, and writes `~/.config/udan/env.sh`. |
+| `scripts/seed-dev-env.mjs` | New | Fills the empty local-stack keys in the Client's and SDK's gitignored `environments/local.env` (backend URL, Keycloak URL, realm `UDAN-Plugin`, public client `udan-extension`). Before this, `bootstrap` created an empty file, so the built extension could not sign in and every SDK request was rejected. |
+| `repos.yaml` | Client and SDK `build`/`run` commands call the seeder first | Makes the local-stack settings part of every build and watch start, and keeps a value you set yourself. |
 | `udan.ps1` | New | PowerShell wrapper: translates the workspace path to `/mnt/<drive>/...`, installs the toolchain on first run, then executes `./udan` in Ubuntu WSL. |
 | `docs/windows-setup.md` | New (this page) | Setup guide and change log. |
 | `README.md`, `docs/README.md` | Windows section and doc link | Point Windows users at the wrapper and this page. |

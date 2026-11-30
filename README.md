@@ -77,8 +77,10 @@ If `./udan` reports `/usr/bin/env: 'bash\r'`, the checkout has CRLF line endings
    workspace root and runs its `build` command. On a second run it fast-forwards each checkout that is clean and
    on its branch, and leaves the others as they are, with a warning. It never switches a branch silently and never
    discards changes. `./udan bootstrap server` limits it to one repository. The SDK and Client builds create
-   `environments/local.env` from the repository's example file when it is missing, and never overwrite an
-   existing one; edit it for your own settings.
+   `environments/local.env` from the repository's example file and seed the local-stack values that are empty
+   (backend URL `http://localhost:11081/api`, Keycloak URL, realm `UDAN-Plugin`, public client
+   `udan-extension`); a value you set is never overwritten. The Client must be reloaded on `chrome://extensions`
+   after a build.
 3. Start the shared infrastructure: `./udan up infra`. The first run creates `infra/.env` from
    `infra/.env.example` and a self-signed dev certificate. It exits 1, with the container's last log lines, when
    MariaDB or Keycloak does not become ready. The first run takes several minutes (image pulls, first Keycloak
