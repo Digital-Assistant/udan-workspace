@@ -46,8 +46,8 @@ without running them. See `./udan --help`.
 ## Working across repositories
 
 1. Branch from `dev` in every repository. Never touch `master` or `main`.
-2. Do not commit or push unless asked.
-3. Never merge a pull request. Open it and stop. Do not use `gh pr merge`, the merge API or any workaround.
+2. Do not commit, push, or open a pull request unless asked or after receiving explicit permission from the user.
+3. Do not merge a pull request on your own. You may merge a pull request (`gh pr merge`) only after taking explicit permission from the user for that PR (and confirming `CI Gate` is green and the branch is up to date).
 4. Keep each task inside one repository where possible. If a change affects ports, hostnames, realm names or
    environment variable names, list the other repositories it affects in your summary.
 5. This workspace is public. Never copy content, configuration values or credentials from a repository that is
