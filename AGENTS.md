@@ -45,7 +45,9 @@ without running them. See `./udan --help`.
 
 ## Working across repositories
 
-1. Branch from `dev` in every repository. Never touch `master` or `main`.
+1. Branch from `dev` in every repository. Never push directly to `dev`, `master`, or `main`; only open or merge
+   release or back-merge pull requests targeting `master` or `main`, or tag or publish a release, with explicit
+   permission from the user.
 2. Do not commit, push, or open a pull request unless asked or after receiving explicit permission from the user.
 3. Do not merge a pull request on your own. You may merge a pull request (`gh pr merge`) only after taking explicit
    permission from the user for that PR (and confirming `CI Gate` is green and the branch is up to date).
