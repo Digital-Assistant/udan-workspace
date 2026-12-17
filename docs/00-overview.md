@@ -15,12 +15,13 @@ This diagram shows the public containers and the shared infrastructure, with the
 ```mermaid
 flowchart TD
     EU(("End user")) --> SITE["Web page"]
-    SITE --> CL["Client<br/>browser extension"]
+    SITE --> CL["Client<br/>extension or hosted script"]
     CL -->|embeds| SDK["SDK<br/>npm package"]
+    SITE -.pinned npm SDK.-> SDK
     SDK -->|"REST /api + UDAN-Realm header"| SRV["Server<br/>Quarkus :11081"]
     SDK -->|OIDC| KC["Keycloak :8080/8443"]
     GW["Nginx :80/443"] --> KC
-    GW -.static files.-> SDK
+    GW -.hosted Client script.-> CL
     SRV -->|JDBC| DB[("MariaDB :3306")]
     SRV -->|HTTP| ES[("Elasticsearch :9200")]
     SRV -->|token validation| KC
@@ -32,7 +33,7 @@ flowchart TD
 | Component | Repository | Technology | Role |
 |---|---|---|---|
 | Server | [`Digital-Assistant-Server`][server] | Quarkus, Java 21, Gradle, Flyway, Hibernate Search | REST API under `/api`: click sequences, search, votes, status, users |
-| Client | [`Digital_Assistant_Client`][client] | TypeScript, webpack, Chrome Manifest V3 | Browser extension: the panel users see, content scripts, background worker |
+| Client | [`Digital_Assistant_Client`][client] | TypeScript, webpack, Chrome Manifest V3 | Browser extension and hosted `<script>` bundle: the panel users see, content scripts, background worker |
 | SDK | [`Digital-Assistant-SDK`][sdk] | TypeScript, Redux Toolkit, webpack | Records and replays sequences, calls the Server; published to npm |
 | Shared infrastructure | workspace `infra/` (planned) | Nginx, Keycloak, MariaDB, Postgres, Elasticsearch | Local services the Server and the SDK need ([page](containers/infra.md)) |
 
@@ -47,6 +48,7 @@ flowchart TD
 | Public sign-in client | `udan-extension` in realm `UDAN-Plugin`: authorization code + PKCE, no secret | Keycloak realm, Client build setting `keycloakPublicClientId` |
 | CORS header | The Server must allow the request header `udan-realm` | Server CORS settings |
 | SDK version in the Client | Exact version pinned in the Client's `package.json`; no local linking | Client `package.json` |
+| Distribution & release decoupling | Three channels (extension stores, hosted Client `<script>`, pinned npm SDK); Server serves concurrent versions | [ADR 0003](adr/0003-distribution-channels-and-release-decoupling.md), Server [`client-contract.md`][client-contract] |
 
 A change to one of these facts affects more than one repository. List the affected repositories in the pull
 request.
@@ -66,3 +68,4 @@ request.
 [server]: https://github.com/Digital-Assistant/Digital-Assistant-Server/blob/dev/README.md
 [client]: https://github.com/Digital-Assistant/Digital_Assistant_Client/blob/dev/README.md
 [sdk]: https://github.com/Digital-Assistant/Digital-Assistant-SDK/blob/dev/README.md
+[client-contract]: https://github.com/Digital-Assistant/Digital-Assistant-Server/blob/dev/docs/api/client-contract.md

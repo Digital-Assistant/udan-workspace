@@ -7,8 +7,17 @@ repositories. The SDK's internals are in its own repository; this page links to 
 
 The SDK is a browser library, published to npm as `@udan/digital-assistant-sdk`. It records and replays click and
 hover sequences, keeps its state in one Redux store, and calls the Server through an HTTP client that adds the
-bearer token and the `UDAN-Realm` header. The Client embeds it. Third parties can build their own interface on it,
-which is why it stays a separate repository ([ADR 0001](../adr/0001-keep-separate-repos.md)).
+bearer token and the `UDAN-Realm` header.
+
+The SDK reaches users through three channels ([ADR 0003](../adr/0003-distribution-channels-and-release-decoupling.md)):
+
+- Embedded in the **Client browser extension** (days to weeks of per-store rollout lag).
+- Embedded in the **UDAN-hosted Client `<script>` bundle** (host pages load the latest built Client, never the SDK
+  directly; all host pages update at once).
+- Pinned directly from **npm by a host app** (the host app controls upgrades, so old SDK versions live indefinitely).
+
+Third parties can build their own interface on the SDK, which is why it stays a separate repository
+([ADR 0001](../adr/0001-keep-separate-repos.md)).
 
 ## Interfaces
 
@@ -22,12 +31,13 @@ which is why it stays a separate repository ([ADR 0001](../adr/0001-keep-separat
 
 ## How it connects
 
-This diagram shows the SDK's two kinds of host and the services it calls.
+This diagram shows the SDK's three distribution hosts and the services it calls.
 
 ```mermaid
 flowchart LR
     EXT["Client (browser extension)"] -->|embeds, passes token| SDK["SDK"]
-    PAGE["Web page with script tags"] -->|"UDAPluginSDK(config)"| SDK
+    HOST["Host page (hosted Client script)"] -->|embeds via Client| SDK
+    NPM["Host app (pinned npm SDK)"] -->|"UDAPluginSDK(config)"| SDK
     SDK -->|"REST /api, bearer, UDAN-Realm"| SRV["Server"]
     SDK -.->|"check-sso, web page only"| KC["Keycloak"]
 ```
