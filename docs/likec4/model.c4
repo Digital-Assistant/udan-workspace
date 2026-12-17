@@ -42,7 +42,7 @@ model {
   }
 
   customerSite = external 'Web page' {
-    description 'Any web page the user visits; may load the SDK with script tags'
+    description 'Any web page the user visits; may load the hosted Client script or pin the SDK from npm'
   }
 
   udan = system 'Digital Assistant (UDAN)' {
@@ -110,7 +110,7 @@ model {
     gateway = container 'Nginx' {
       #infra
       technology 'nginx 1.24, ports 80/443'
-      description 'TLS termination and routing by host name; serves static SDK files'
+      description 'TLS termination and routing by host name; serves the hosted Client bundle'
     }
 
     keycloak = container 'Keycloak' {
@@ -139,7 +139,8 @@ model {
   // Context
   enduser -> customerSite 'Browses'
   enduser -> udan.client 'Records and plays sequences'
-  customerSite -> udan.sdk 'May embed with script tags'
+  customerSite -> udan.client 'May load hosted Client script'
+  customerSite -> udan.sdk 'May pin from npm'
 
   // Containers
   udan.client -> udan.sdk 'Embeds (npm, exact version)'
@@ -149,7 +150,7 @@ model {
   udan.sdk -> udan.keycloak 'check-sso in a web page' 'OIDC'
 
   udan.gateway -> udan.keycloak 'Routes to Keycloak'
-  udan.gateway -> udan.sdk 'Serves static SDK files'
+  udan.gateway -> udan.client 'Serves hosted Client bundle'
 
   udan.server -> udan.mariadb 'Reads/writes' 'JDBC'
   udan.server -> udan.elastic 'Indexes and searches' 'HTTP'

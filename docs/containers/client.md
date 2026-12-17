@@ -5,9 +5,17 @@ repositories. The Client's internals are in its own repository; this page links 
 
 ## Role
 
-The Client is the UDAN browser extension for Chrome (Manifest V3). It holds the panel users see, the content
-scripts and the background worker. The recording, playback and API logic come from the SDK, which the Client takes
-from npm at an exact version. There is no local linking between the two repositories.
+The Client is UDAN's user-facing browser bundle. It ships through two channels
+([ADR 0003](../adr/0003-distribution-channels-and-release-decoupling.md)):
+
+- **Browser extension** (Manifest V3; Chrome today, Firefox, Edge and Safari planned): holds the panel users see,
+  content scripts and background worker. Store review queues and auto-updates roll out changes over days to weeks per
+  store.
+- **Hosted `<script>` bundle:** host pages load the latest built Client directly from the UDAN-hosted static site.
+  Every host page updates at once on deploy, so TEST-before-PROD is the safeguard rather than versioned URLs.
+
+The recording, playback and API logic come from the SDK, which the Client takes from npm at an exact version. There
+is no local linking between the two repositories.
 
 ## Interfaces
 
