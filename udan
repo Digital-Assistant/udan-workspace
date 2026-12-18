@@ -51,9 +51,9 @@ YES=0
 JSON=0
 NO_BUILD=0
 
-# shellcheck source=scripts/lib/manifest.sh
+# shellcheck source=scripts/lib/manifest.sh disable=SC1091
 source "$ROOT/scripts/lib/manifest.sh"
-# shellcheck source=scripts/lib/dotenv.sh
+# shellcheck source=scripts/lib/dotenv.sh disable=SC1091
 source "$ROOT/scripts/lib/dotenv.sh"
 
 usage() {
