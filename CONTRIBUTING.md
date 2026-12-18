@@ -41,6 +41,21 @@ The pre-commit hook refuses a commit on `dev` or `main`, runs `scripts/check.sh 
 change with gitleaks. The commit-msg hook refuses a subject that is not a Conventional Commit. Do not bypass
 the hooks with `--no-verify`: CI runs the same checks.
 
+## Trying an SDK change in the Client
+
+Do not link or edit the SDK pin to try a change. Use one of these, and see
+[Release and environments](docs/release-and-environments.md) and
+[ADR 0005](docs/adr/0005-sdk-dev-loop-and-npm-only-prod.md):
+
+- `UDAN_SDK_PATH=<SDK checkout>` for a development build or `npm start` in the Client.
+- `./udan sdk try <tgz|--run ID|--pr N>` to install a packed SDK or an SDK CI `sdk-tarball` with `--no-save`;
+  `./udan sdk reset` undoes it and `./udan sdk status` shows the state.
+- An npm `-dev.` prerelease that a maintainer publishes from the SDK `dev` branch, pinned in a Client pull request
+  for TEST only.
+
+Never commit a `file:`, `link:`, tarball or prerelease-for-PROD SDK pin. The Client CI guard `check-sdk-pin.sh`
+refuses a PROD release that has one.
+
 ## Rules for this public repository
 
 - Treat `repos.yaml` as code. `./udan bootstrap` runs its `build` lines as shell commands on every

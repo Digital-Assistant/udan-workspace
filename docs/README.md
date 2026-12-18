@@ -17,7 +17,9 @@ its own docs for its internals; the pages here link to them and do not repeat th
 | [`flows/search.md`](flows/search.md) | Searching recorded sequences |
 | [`windows-setup.md`](windows-setup.md) | Running the workspace on Windows through WSL 2 |
 | [`cross-platform-verification.md`](cross-platform-verification.md) | What to run and report when you verify the setup on macOS or Windows (WSL 2) |
+| [`release-and-environments.md`](release-and-environments.md) | How LOCAL, TEST and PROD differ for the Client and the SDK, and the PROD guard |
 | [`adr/README.md`](adr/README.md) | Decisions that bind more than one repository |
+| [`adr/0005-sdk-dev-loop-and-npm-only-prod.md`](adr/0005-sdk-dev-loop-and-npm-only-prod.md) | The SDK dev loop (local alias, `./udan sdk try`, npm `dev` prerelease) and the npm-only PROD rule |
 | [`likec4/model.c4`](likec4/model.c4) | Architecture model of the public parts (LikeC4) |
 
 ## The LikeC4 model

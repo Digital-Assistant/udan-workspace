@@ -47,7 +47,7 @@ flowchart TD
 | Keycloak realms | `UDAN`; `UDAN-Plugin` (the extension's realm) | Keycloak realm import, Server `%dev` tenants |
 | Public sign-in client | `udan-extension` in realm `UDAN-Plugin`: authorization code + PKCE, no secret | Keycloak realm, Client build setting `keycloakPublicClientId` |
 | CORS header | The Server must allow the request header `udan-realm` | Server CORS settings |
-| SDK version in the Client | Exact version pinned in the Client's `package.json`; no local linking | Client `package.json` |
+| SDK version in the Client | Exact version pinned in the Client's `package.json`. Local tries (`UDAN_SDK_PATH`, `./udan sdk try`) are never committed; a PROD release needs a non-prerelease SDK from npmjs | Client `package.json`, [ADR 0005](adr/0005-sdk-dev-loop-and-npm-only-prod.md), [LOCAL, TEST and PROD](release-and-environments.md) |
 | Distribution & release decoupling | Three channels (extension stores, hosted Client `<script>`, pinned npm SDK); Server serves concurrent versions | [ADR 0003](adr/0003-distribution-channels-and-release-decoupling.md), Server [`client-contract.md`][client-contract] |
 
 A change to one of these facts affects more than one repository. List the affected repositories in the pull

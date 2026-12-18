@@ -24,6 +24,8 @@ Third parties can build their own interface on the SDK, which is why it stays a 
 | Interface | Value |
 |---|---|
 | Package | `@udan/digital-assistant-sdk` on npm, ESM and CommonJS bundles in `dist/` |
+| npm tags | `latest`: a release, promoted after the Client passes TEST. `next`: a release candidate. `dev`: a prerelease `<next>-dev.<run>.<sha7>`, for trying a change in the Client on TEST; never shipped to PROD |
+| Trying a change in the Client | `UDAN_SDK_PATH` (development builds), `./udan sdk try` with the CI `sdk-tarball`, or the `dev` prerelease ([ADR 0005](../adr/0005-sdk-dev-loop-and-npm-only-prod.md)) |
 | Host page globals | `UDAPluginSDK`, `UDAGlobalConfig`, `UDAAuthConfig`, `UDAAuthDataConfig` |
 | Required settings | `realm` and `clientId`; without them the SDK sends no request |
 | Token | A token the host passes with `setAuthToken` wins; otherwise Keycloak `check-sso` in a web page, when enabled |
