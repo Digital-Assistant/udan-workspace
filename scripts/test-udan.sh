@@ -24,6 +24,19 @@ pass() { echo "  ok    $1"; }
 fail() { echo "  FAIL  $1" >&2; fails=$((fails + 1)); }
 # check <description> <command...>: passes when the command succeeds.
 check() { local d="$1"; shift; if "$@"; then pass "$d"; else fail "$d"; fi; }
+# file_mode <file>: octal mode on GNU (Linux) and BSD (macOS) stat. GNU first: BSD has no -c, and GNU -f means something else.
+file_mode() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
+# sed_inplace <sed args...> <file>: sed -i without the GNU/BSD difference (temp file in the same folder, then mv).
+sed_inplace() {
+  local file="${!#}" out
+  out=$(mktemp "$file.XXXXXX") || return 1
+  if sed "$@" >"$out"; then
+    chmod "$(file_mode "$file")" "$out" && mv "$out" "$file"
+  else
+    rm -f "$out"
+    return 1
+  fi
+}
 
 # Git must not read the user's settings (signing, hooks, default branch); every identity is set here.
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
@@ -634,7 +647,7 @@ echo "up infra (fake docker)"
 reset_state
 rm -f "$ws/infra/.env"
 check "up infra exits 0" rc 0 udan up infra
-check "infra/.env created with mode 600" [ "$(stat -c %a "$ws/infra/.env" 2>/dev/null)" == 600 ]
+check "infra/.env created with mode 600" [ "$(file_mode "$ws/infra/.env" 2>/dev/null)" == 600 ]
 check "certificate created" [ -f "$ws/infra/nginx/localhost/localhost.crt" ]
 check "start order: network, MariaDB, readiness, Postgres, Keycloak, health, Elasticsearch, Nginx" log_seq \
   '^network create' '^compose -p mariadb .* up -d$' '^exec .*mariadb-local mariadb' '^compose -p postgres .* up -d$' \
@@ -645,7 +658,7 @@ check "no --remove-orphans" log_lacks 'remove-orphans'
 check "second up infra exits 0" rc 0 udan up infra
 check "second up infra starts nothing" log_lacks '^compose .* up'
 check "a running MariaDB gets one login try" [ "$(grep -c 'mariadb-local mariadb' "$FAKE_LOG")" -eq 1 ]
-sed -i '/postgres-local/d' "$FAKE_DIR/running"; echo postgres-local >"$FAKE_DIR/restarting"
+sed_inplace '/postgres-local/d' "$FAKE_DIR/running"; echo postgres-local >"$FAKE_DIR/restarting"
 : >"$FAKE_LOG"
 check "a restarting container is not 'already running'" rc 0 udan up infra
 check "the restarting container was started" log_has '^compose -p postgres .* up -d$'
@@ -655,7 +668,7 @@ check "running MariaDB refuses the login: exit 1" rc 1 udan up infra
 check "refusal: one try, then the volume hint" bash -c "[ \$(grep -c 'mariadb-local mariadb' '$FAKE_LOG') -eq 1 ] && grep -q 'keep the passwords' '$tmp/out'"
 check "refusal: stops before Postgres" log_lacks 'postgres'
 echo down >"$FAKE_DIR/mariadb"
-sed -i '/mariadb-local/d' "$FAKE_DIR/running"
+sed_inplace '/mariadb-local/d' "$FAKE_DIR/running"
 check "MariaDB never ready: exit 1" rc 1 udan up infra
 check "MariaDB never ready: last log lines shown" bash -c "grep -q 'did not accept connections' '$tmp/out' && grep -q 'fake log line of mariadb-local' '$tmp/out'"
 check "MariaDB never ready: no clean hint" out_lacks "./udan clean"
@@ -667,12 +680,12 @@ echo starting >"$FAKE_DIR/keycloak-health"
 check "Keycloak still starting after the polls: exit 1" rc 1 udan up infra
 rm -f "$FAKE_DIR/keycloak-health"
 cp "$ws/infra/.env" "$tmp/env.keep"
-sed -i 's/^UDAN_DB_PASSWORD=.*/UDAN_DB_PASSWORD=ab$cd/' "$ws/infra/.env"
+sed_inplace 's/^UDAN_DB_PASSWORD=.*/UDAN_DB_PASSWORD=ab$cd/' "$ws/infra/.env"
 : >"$FAKE_LOG"
 check "a \$ in an unquoted .env value: exit 1" rc 1 udan up infra
 check "a \$ value: named, with the fix" bash -c "grep -q 'UDAN_DB_PASSWORD uses' '$tmp/out' && grep -q 'single quotes' '$tmp/out'"
 check "a \$ value: nothing started" log_lacks '^(compose -p|network create)'
-sed -i "s/^UDAN_DB_PASSWORD=.*/UDAN_DB_PASSWORD='ab\$cd'/" "$ws/infra/.env"
+sed_inplace "s/^UDAN_DB_PASSWORD=.*/UDAN_DB_PASSWORD='ab\$cd'/" "$ws/infra/.env"
 check "the same value in single quotes is accepted" rc 0 udan up infra
 cp "$tmp/env.keep" "$ws/infra/.env"
 if (( EUID != 0 )); then
@@ -828,7 +841,7 @@ check "Keycloak admin refused: exit 1 with FAIL line and hint" bash -c "'$ws/uda
   && grep -qE '^FAIL +Keycloak admin login +KEYCLOAK_ADMIN/KEYCLOAK_ADMIN_PASSWORD refused' '$tmp/out' && grep -q './udan clean' '$tmp/out'"
 echo up >"$FAKE_DIR/http-keycloak"
 cp "$ws/infra/.env" "$tmp/env.keep"
-sed -i 's/^KC_DB_PASSWORD=.*/KC_DB_PASSWORD="a$b"/' "$ws/infra/.env"
+sed_inplace 's/^KC_DB_PASSWORD=.*/KC_DB_PASSWORD="a$b"/' "$ws/infra/.env"
 check "a \$ in .env: doctor exits 1" rc 1 udan doctor
 check "a \$ in .env: FAIL infra/.env names the variable" doc_line FAIL 'infra/.env +value of KC_DB_PASSWORD uses'
 check "a \$ in .env: logins skipped, no clean hint" bash -c "grep -qE '^FAIL +database logins +skipped' '$tmp/out' && ! grep -q './udan clean' '$tmp/out'"

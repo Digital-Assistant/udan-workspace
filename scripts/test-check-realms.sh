@@ -8,6 +8,19 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
 fails=0
+# file_mode <file>: octal mode on GNU (Linux) and BSD (macOS) stat. GNU first: BSD has no -c, and GNU -f means something else.
+file_mode() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
+# sed_inplace <sed args...> <file>: sed -i without the GNU/BSD difference (temp file in the same folder, then mv).
+sed_inplace() {
+  local file="${!#}" out
+  out=$(mktemp "$file.XXXXXX") || return 1
+  if sed "$@" >"$out"; then
+    chmod "$(file_mode "$file")" "$out" && mv "$out" "$file"
+  else
+    rm -f "$out"
+    return 1
+  fi
+}
 # case_ <description> <expected exit code> <realm file> <jq edit> [sed edit for .env.example]
 case_() {
   rm -rf "${tmp:?}/ws"
@@ -17,7 +30,7 @@ case_() {
   cp "$ROOT/infra/.env.example" "$tmp/ws/infra/.env.example"
   local f="$tmp/ws/infra/keycloak/realms/$3"
   jq "$4" "$f" >"$tmp/edit.json" && mv "$tmp/edit.json" "$f"
-  [[ -n "${5:-}" ]] && sed -i -E "$5" "$tmp/ws/infra/.env.example"
+  [[ -n "${5:-}" ]] && sed_inplace -E "$5" "$tmp/ws/infra/.env.example"
   "$tmp/ws/scripts/check-realms.sh" >/dev/null 2>&1
   local rc=$?
   if (( rc == $2 )); then echo "  ok    $1"; else echo "  FAIL  $1 (exit $rc, expected $2)" >&2; fails=$((fails + 1)); fi
