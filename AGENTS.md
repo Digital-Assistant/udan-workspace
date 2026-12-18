@@ -30,6 +30,10 @@ the gitignored `repos.local.yaml`. Never name an extra repository in a tracked f
 - Server data: MariaDB (JDBC, Flyway migrations) and Elasticsearch (Hibernate Search). Keycloak data: Postgres.
 - Nginx fronts Keycloak and static assets on local hostnames. The Server runs on the host, not in Docker.
 - The Client takes the SDK from npm at a fixed version. There is no local linking.
+- The Client signs in from its background worker with PKCE against the `UDAN-Plugin` client `udan-extension`.
+  Each extension id needs a redirect URI and a web origin on that client, or the token request fails CORS.
+  Firefox, Edge and Safari support is planned: read [ADR 0004](docs/adr/0004-extension-sign-in-across-browsers.md)
+  before changing extension sign-in or the realm's extension client.
 - Cross-repository docs (overview, flows, data model, local infrastructure) are in [`docs/`](docs/README.md).
 
 ## Local stack
