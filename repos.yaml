@@ -15,7 +15,8 @@
 # This file is code: ./udan bootstrap runs each build command as a shell command on the contributor's machine.
 # Review a change to build or run like a change to a script.
 # Extra repositories go in the gitignored repos.local.yaml (see repos.local.example.yaml).
-# The Client takes the SDK from npm at a fixed version; there is no local linking between them.
+# The Client takes the SDK from npm at an exact version and nothing local is committed;
+# UDAN_SDK_PATH and ./udan sdk try are for local builds only.
 
 repos:
   - name: server

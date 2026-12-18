@@ -15,14 +15,18 @@ The Client is UDAN's user-facing browser bundle. It ships through two channels
 - **Hosted `<script>` bundle:** host pages load the latest built Client directly from the UDAN-hosted static site.
   Every host page updates at once on deploy, so TEST-before-PROD is the safeguard rather than versioned URLs.
 
-The recording, playback and API logic come from the SDK, which the Client takes from npm at an exact version. There
-is no local linking between the two repositories.
+The recording, playback and API logic come from the SDK, which the Client takes from npm at an exact version. Nothing
+local is committed: to try an SDK change, a development build can resolve the SDK from a local checkout
+(`UDAN_SDK_PATH`) and `./udan sdk try` installs an SDK CI tarball. A PROD release must ship a non-prerelease SDK
+from npm, and the Client CI guard `check-sdk-pin.sh` enforces it
+([ADR 0005](../adr/0005-sdk-dev-loop-and-npm-only-prod.md),
+[LOCAL, TEST and PROD](../release-and-environments.md)).
 
 ## Interfaces
 
 | Interface | Value |
 |---|---|
-| SDK dependency | `@udan/digital-assistant-sdk`, exact version in `package.json` |
+| SDK dependency | `@udan/digital-assistant-sdk`, exact version in `package.json`; a `-dev.` prerelease only for TEST |
 | Build settings | `environments/<build>.env`, schema in `environments/env.example`; public values only |
 | Sign-in | In the background worker: Keycloak authorization code + PKCE on the public client `udan-extension` |
 | Server calls | Through the SDK, with a bearer token and the `UDAN-Realm` header |

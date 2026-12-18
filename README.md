@@ -39,7 +39,10 @@ without being named.
 | [`Digital-Assistant-SDK`](https://github.com/Digital-Assistant/Digital-Assistant-SDK) | Browser SDK, published to npm | TypeScript, webpack, Node 22 | `dev` |
 
 The build and run commands for each repository are in [`repos.yaml`](repos.yaml). The Client takes the SDK from
-npm, so the two build on their own. There is no local linking between them.
+npm at an exact version, so the two build on their own. Nothing local is committed: to try an SDK change in the
+Client, use `UDAN_SDK_PATH` (development builds) or `./udan sdk try`, and CI refuses a PROD release with a
+prerelease or non-npm SDK. See [Release and environments](docs/release-and-environments.md) and
+[ADR 0005](docs/adr/0005-sdk-dev-loop-and-npm-only-prod.md).
 
 ## Requirements
 
@@ -114,6 +117,9 @@ steps are in [`docs/windows-setup.md`](docs/windows-setup.md).
 | `./udan status` | Container state and health; each repository's branch and changes |
 | `./udan doctor [--json]` | Tools, Docker, `.env`, certificates, containers, ports, logins, realms, Elasticsearch, Server |
 | `./udan token [--realm R] [--user U]` | Print a bearer token for a local test user (see [Local test users](infra/keycloak/realms/README.md#local-test-users)); nothing else goes to stdout |
+| `./udan sdk try <tgz\|--run ID\|--pr N>` | Install a packed SDK (a tarball, or the `sdk-tarball` of an SDK CI run or pull request) into the Client with `--no-save`; no tracked file changes |
+| `./udan sdk reset` | Restore the SDK that the Client pins |
+| `./udan sdk status` | Show which SDK the Client has installed |
 | `./udan reload nginx` | Test the nginx configuration, then reload it |
 
 Every command works from any directory (`/path/to/udan-workspace/udan status`). `--dry-run` prints the
@@ -160,6 +166,7 @@ rules. Start at [`docs/README.md`](docs/README.md).
 | Propose a change to the workspace | [`CONTRIBUTING.md`](CONTRIBUTING.md) |
 | Change one repository | That repository's `README.md`, `AGENTS.md` and `CONTRIBUTING.md` |
 | Read the architecture and cross-repository flows | [`docs/README.md`](docs/README.md) |
+| Learn how LOCAL, TEST and PROD differ | [`docs/release-and-environments.md`](docs/release-and-environments.md) |
 
 ## License
 

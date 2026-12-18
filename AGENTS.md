@@ -29,7 +29,10 @@ the gitignored `repos.local.yaml`. Never name an extra repository in a tracked f
 - The Server's REST base path is `/api`, for example `http://localhost:11081/api/search/all`.
 - Server data: MariaDB (JDBC, Flyway migrations) and Elasticsearch (Hibernate Search). Keycloak data: Postgres.
 - Nginx fronts Keycloak and static assets on local hostnames. The Server runs on the host, not in Docker.
-- The Client takes the SDK from npm at a fixed version. There is no local linking.
+- The Client takes the SDK from npm at an exact version. Nothing local is committed: `UDAN_SDK_PATH` and
+  `./udan sdk try` are for local builds only, and CI refuses a PROD release with a prerelease or non-npm SDK.
+- How LOCAL, TEST and PROD differ, and how a change is promoted:
+  [`docs/release-and-environments.md`](docs/release-and-environments.md).
 - The Client signs in from its background worker with PKCE against the `UDAN-Plugin` client `udan-extension`.
   Each extension id needs a redirect URI and a web origin on that client, or the token request fails CORS.
   Firefox, Edge and Safari support is planned: read [ADR 0004](docs/adr/0004-extension-sign-in-across-browsers.md)
@@ -45,6 +48,11 @@ without running them. See `./udan --help`.
 - Local test users `local-tester` and `local-admin` (realms `UDAN` and `UDAN-Plugin`) are created by `./udan up infra`.
   To call the Server as one of them run `./udan token [--realm R] [--user U]`; it prints only a bearer token. Never open
   `infra/.env` to find the password. Details: [`infra/keycloak/realms/README.md`](infra/keycloak/realms/README.md#local-test-users).
+- `./udan sdk try <tgz|--run ID|--pr N>`: install a packed SDK (a tarball, or the `sdk-tarball` of an SDK CI run or
+  pull request) into the Client with `--no-save`, to try an SDK change.
+- `./udan sdk reset`: restore the SDK that the Client pins.
+- `./udan sdk status`: show which SDK the Client has installed.
+- None of the `sdk` commands edits `package.json` or `package-lock.json`.
 - Never create, start, stop or remove containers with raw `docker` or `docker compose` commands.
 - Read-only commands are fine: `docker ps`, `docker logs`, `docker inspect`.
 - Reason: ad hoc containers skip the network, volumes and credentials that the scripts set up. A half-started
@@ -60,7 +68,13 @@ without running them. See `./udan --help`.
    permission from the user for that PR (and confirming `CI Gate` is green and the branch is up to date).
 4. Keep each task inside one repository where possible. If a change affects ports, hostnames, realm names or
    environment variable names, list the other repositories it affects in your summary.
-5. This workspace is public. Never copy content, configuration values or credentials from a repository that is
+5. To test an SDK change in the Client, use `UDAN_SDK_PATH` (development builds), `./udan sdk try`, or an npm
+   `-dev.` prerelease for TEST. Never commit a `file:`, `link:`, tarball or prerelease-for-PROD SDK pin. The Client CI
+   guard `check-sdk-pin.sh` enforces this. Details: [ADR 0005](docs/adr/0005-sdk-dev-loop-and-npm-only-prod.md),
+   [`docs/release-and-environments.md`](docs/release-and-environments.md), and the SDK pin sections of the
+   [Client `AGENTS.md`](https://github.com/Digital-Assistant/Digital_Assistant_Client/blob/dev/AGENTS.md) and the
+   [SDK `AGENTS.md`](https://github.com/Digital-Assistant/Digital-Assistant-SDK/blob/dev/AGENTS.md).
+6. This workspace is public. Never copy content, configuration values or credentials from a repository that is
    not in `repos.yaml` into a tracked file here or into a public repository.
 
 ## Agent-agnostic rule

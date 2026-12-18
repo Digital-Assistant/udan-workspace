@@ -4,7 +4,8 @@
 # one), local git repositories as clone URLs, and fakes on PATH:
 #   docker  keeps container, network and volume state in files and logs every call; never touches Docker
 #   curl    answers the Keycloak and Elasticsearch URLs from state files (default: nothing listens)
-#   ss      reports every port as free; java, node, npm report fixed versions; jq logs its arguments
+#   ss      reports every port as free; java and node report fixed versions; jq logs its arguments
+#   npm, gh  log their arguments and fake an SDK install and a CI artifact download (sdk try, reset and status)
 # Covers argument parsing, the manifest parser and repos.local.yaml, the .env reader, bootstrap (clone, pull,
 # dirty tree, other branch, ref, in-place, folders that are not checkouts, paths outside the workspace), and the
 # real (non-dry) paths of up infra, down, clean, reload nginx, status and doctor against the fake docker.
@@ -245,7 +246,57 @@ printf '#!/usr/bin/env bash\necho "ss $*" >>"$FAKE_DIR/argv.log"\n' >"$bin/ss"
 printf '#!/usr/bin/env bash\necho "jq $*" >>"$FAKE_DIR/argv.log"\nexec %q "$@"\n' "$REAL_JQ" >"$bin/jq"
 printf '#!/usr/bin/env bash\necho "openjdk version \\"21.0.2\\" 2024-01-16" >&2\n' >"$bin/java"
 printf '#!/usr/bin/env bash\necho v22.1.0\n' >"$bin/node"
-printf '#!/usr/bin/env bash\necho 10.0.0\n' >"$bin/npm"
+cat >"$bin/npm" <<'EOF'
+#!/usr/bin/env bash
+# Fake npm. Logs "<working directory>|<arguments>" to $FAKE_DIR/npm.log. "install --no-save <tgz>" and "ci" write
+# node_modules/@udan/digital-assistant-sdk/package.json in the working directory: version 9.9.9-ci for install, the
+# pin from package.json for ci. $FAKE_DIR/npm-mutate: install also appends a line to package.json and
+# package-lock.json. $FAKE_DIR/npm-fail: install and ci exit 1.
+echo "$PWD|$*" >>"$FAKE_DIR/npm.log"
+sdk=node_modules/@udan/digital-assistant-sdk
+case "$1" in
+  --version) echo 10.0.0 ;;
+  install | ci)
+    [[ ! -f "$FAKE_DIR/npm-fail" ]] || { echo "fake npm: forced failure" >&2; exit 1; }
+    mkdir -p "$sdk"
+    if [[ "$1" == install ]]; then v=9.9.9-ci; else v="$(jq -r '.dependencies["@udan/digital-assistant-sdk"]' package.json)"; fi
+    printf '{"name":"@udan/digital-assistant-sdk","version":"%s"}\n' "$v" >"$sdk/package.json"
+    if [[ "$1" == install && -f "$FAKE_DIR/npm-mutate" ]]; then
+      echo '"mutated": true' >>package.json
+      echo '"mutated": true' >>package-lock.json
+    fi
+    ;;
+esac
+exit 0
+EOF
+cat >"$bin/gh" <<'EOF'
+#!/usr/bin/env bash
+# Fake gh. Logs its arguments to $FAKE_DIR/gh.log. "run download <id> ... -D <dir>" writes sdk-1.2.3.tgz and a
+# matching SHA256SUMS into <dir>. Switches (files in $FAKE_DIR): gh-badsum (wrong checksum), gh-two (second .tgz),
+# gh-nosums (no SHA256SUMS), gh-no-run (run list is empty), gh-fail (every call exits 1).
+echo "$*" >>"$FAKE_DIR/gh.log"
+[[ ! -f "$FAKE_DIR/gh-fail" ]] || { echo "fake gh: forced failure" >&2; exit 1; }
+case "$1 $2" in
+  "pr view") echo '{"headRefName":"feature/sdk-change"}' ;;
+  "run list")
+    if [[ -f "$FAKE_DIR/gh-no-run" ]]; then echo '[]'; else echo '[{"databaseId":4242}]'; fi
+    ;;
+  "run download")
+    dir=""
+    while (( $# )); do [[ "$1" == -D ]] && dir="$2"; shift; done
+    mkdir -p "$dir"
+    echo "tarball built by CI" >"$dir/sdk-1.2.3.tgz"
+    [[ ! -f "$FAKE_DIR/gh-two" ]] || echo "second" >"$dir/other.tgz"
+    if [[ ! -f "$FAKE_DIR/gh-nosums" ]]; then
+      if command -v sha256sum >/dev/null 2>&1; then sum="$(sha256sum "$dir/sdk-1.2.3.tgz" | cut -d' ' -f1)"
+      else sum="$(shasum -a 256 "$dir/sdk-1.2.3.tgz" | cut -d' ' -f1)"; fi
+      [[ ! -f "$FAKE_DIR/gh-badsum" ]] || sum="0000000000000000000000000000000000000000000000000000000000000000"
+      echo "$sum  sdk-1.2.3.tgz" >"$dir/SHA256SUMS"
+    fi
+    ;;
+esac
+exit 0
+EOF
 chmod +x "$bin"/*
 export PATH="$bin:$PATH" UDAN_WAIT_SCALE=0
 unset JAVA_HOME DOCKER_CONTEXT
@@ -882,6 +933,160 @@ done <<<"$secrets"
 check "no secret in doctor output or on any docker, curl, jq or ss command line" [ "$leak" -eq 0 ]
 check "status exits 0" rc 0 udan status
 check "status shows the containers" bash -c "grep -qE 'mariadb-local +running healthy' '$tmp/out'"
+
+# --- sdk --------------------------------------------------------------------------------------------------------
+echo "sdk try, reset and status (fake gh and npm)"
+client="$ws/Digital_Assistant_Client"
+mkdir -p "$client"
+printf '{\n  "name": "client",\n  "dependencies": {\n    "@udan/digital-assistant-sdk": "1.2.3"\n  }\n}\n' >"$client/package.json"
+printf '{"lockfileVersion": 3}\n' >"$client/package-lock.json"
+git init -q -b dev "$client"
+git -C "$client" add package.json package-lock.json && git -C "$client" commit -qm client
+mkdir -p "$tmp/local"
+echo "local tarball" >"$tmp/local/sdk-x.tgz"
+local_dir="$(cd "$tmp/local" && pwd -P)"
+sdk_state() { rm -f "$FAKE_DIR"/npm.log "$FAKE_DIR"/gh.log "$FAKE_DIR"/gh-* "$FAKE_DIR"/npm-*; rm -rf "$client/node_modules"; }
+npm_has() { grep -qE -- "$1" "$FAKE_DIR/npm.log" 2>/dev/null; }
+no_npm_install() { ! grep -qE -- '\|(install|ci)' "$FAKE_DIR/npm.log" 2>/dev/null; }
+gh_has() { grep -qE -- "$1" "$FAKE_DIR/gh.log" 2>/dev/null; }
+no_calls() { [[ ! -s "$FAKE_DIR/npm.log" && ! -s "$FAKE_DIR/gh.log" ]]; }
+client_untouched() { git -C "$client" diff --quiet -- package.json package-lock.json; }
+repo="Digital-Assistant/Digital-Assistant-SDK"
+sdk_state
+check "sdk without a subcommand exits 2" rc 2 udan sdk
+check "sdk with an unknown subcommand exits 2" rc 2 udan sdk frob
+check "sdk try without a source exits 2" rc 2 udan sdk try
+check "sdk try --run without an id exits 2" rc 2 udan sdk try --run
+check "sdk try --run with a word exits 2" rc 2 udan sdk try --run abc
+check "sdk try --pr without a number exits 2" rc 2 udan sdk try --pr
+check "sdk try with an unknown option exits 2" rc 2 udan sdk try --frob
+check "sdk try with two sources exits 2" rc 2 udan sdk try "$tmp/local/sdk-x.tgz" --run 1
+check "sdk try with a file that is not a .tgz exits 2" rc 2 udan sdk try "$ws/udan"
+check "sdk reset with an argument exits 2" rc 2 udan sdk reset now
+check "sdk status with an argument exits 2" rc 2 udan sdk status now
+check "usage errors ran no gh or npm" no_calls
+check "--help exits 0 for the sdk commands" rc 0 udan --help
+check "--help lists sdk try, reset and status" bash -c "grep -q 'sdk try <file.tgz>' '$tmp/out' && grep -q 'sdk try --run <id>' '$tmp/out' \
+  && grep -q 'sdk try --pr <n>' '$tmp/out' && grep -q 'sdk reset' '$tmp/out' && grep -q 'sdk status' '$tmp/out'"
+check "sdk try with a missing file exits 1" rc 1 udan sdk try "$tmp/local/missing.tgz"
+check "sdk try with a missing file says so" out_has "file not found"
+
+# try <file>
+check "sdk try <file> exits 0" bash -c "cd '$tmp/local' && '$ws/udan' sdk try sdk-x.tgz >'$tmp/out' 2>&1"
+check "sdk try <file> runs npm install --no-save in the Client with the absolute path" \
+  npm_has "^$client\|install --no-save $local_dir/sdk-x.tgz\$"
+check "sdk try <file> prints the installed version" bash -c "grep -qF '9.9.9-ci' '$tmp/out'"
+check "sdk try <file> leaves package.json and package-lock.json alone" client_untouched
+check "sdk try <file> needs no gh" [ ! -s "$FAKE_DIR/gh.log" ]
+
+# status
+check "sdk status exits 0 when the version differs" rc 0 udan sdk status
+check "sdk status prints the pinned version" out_has "pinned:    1.2.3"
+check "sdk status prints the installed version" out_has "installed: 9.9.9-ci"
+check "sdk status says the version differs" out_has "differs from pin (run ./udan sdk reset)"
+
+# reset
+sdk_state
+check "sdk reset exits 0" rc 0 udan sdk reset
+check "sdk reset runs npm ci in the Client" npm_has "^$client\|ci\$"
+check "sdk reset runs npm ci and nothing else" bash -c "[ \"\$(wc -l <'$FAKE_DIR/npm.log')\" -eq 1 ]"
+check "sdk status exits 0 when the version matches" rc 0 udan sdk status
+check "sdk status says the version matches" out_has "matches pin"
+check "sdk status prints no 'differs' then" out_lacks "differs"
+
+# try --run
+sdk_state
+check "sdk try --run exits 0" rc 0 udan sdk try --run 4242
+check "sdk try --run downloads the sdk-tarball artifact" \
+  gh_has "^run download 4242 -R $repo -n sdk-tarball -D .*run-4242\$"
+check "sdk try --run verifies the checksum" out_has "matches SHA256SUMS"
+check "sdk try --run installs the downloaded tarball" npm_has "^$client\|install --no-save .*/run-4242/sdk-1\.2\.3\.tgz\$"
+dl_tgz="$(sed -n 's/^[^|]*|install --no-save //p' "$FAKE_DIR/npm.log")"
+check "sdk try --run removes its download folder" bash -c "[ -n '$dl_tgz' ] && [ ! -e '$dl_tgz' ]"
+check "sdk try --run leaves package.json and package-lock.json alone" client_untouched
+
+# a bad checksum, and artifacts that are not what is expected
+sdk_state
+touch "$FAKE_DIR/gh-badsum"
+check "a bad checksum fails" rc 1 udan sdk try --run 4242
+check "a bad checksum is named" out_has "checksum mismatch"
+check "a bad checksum installs nothing" no_npm_install
+sdk_state
+touch "$FAKE_DIR/gh-two"
+check "two tarballs in the artifact fail" rc 1 udan sdk try --run 4242
+check "two tarballs: the message says exactly one" out_has "exactly one .tgz"
+check "two tarballs install nothing" no_npm_install
+sdk_state
+touch "$FAKE_DIR/gh-nosums"
+check "no SHA256SUMS fails" rc 1 udan sdk try --run 4242
+check "no SHA256SUMS is named" out_has "no SHA256SUMS"
+check "no SHA256SUMS installs nothing" no_npm_install
+sdk_state
+touch "$FAKE_DIR/gh-fail"
+check "a failed download fails" rc 1 udan sdk try --run 4242
+check "a failed download installs nothing" no_npm_install
+
+# try --pr
+sdk_state
+check "sdk try --pr exits 0" rc 0 udan sdk try --pr 7
+check "sdk try --pr reads the head branch" gh_has "^pr view 7 -R $repo --json headRefName\$"
+check "sdk try --pr lists the newest successful ci.yml run of that branch" \
+  gh_has "^run list -R $repo --workflow ci\.yml --branch feature/sdk-change --status success --limit 1 --json databaseId\$"
+check "sdk try --pr downloads the run it found" gh_has "^run download 4242 -R $repo -n sdk-tarball -D "
+check "sdk try --pr installs the tarball" npm_has "^$client\|install --no-save .*/run-4242/sdk-1\.2\.3\.tgz\$"
+sdk_state
+touch "$FAKE_DIR/gh-no-run"
+check "sdk try --pr without a successful run exits 1" rc 1 udan sdk try --pr 7
+check "sdk try --pr without a run says so" out_has "no successful ci.yml run found for pull request 7"
+check "sdk try --pr without a run downloads and installs nothing" bash -c "! grep -q 'run download' '$FAKE_DIR/gh.log' && ! grep -qE '\|install' '$FAKE_DIR/npm.log' 2>/dev/null"
+
+# gh missing, npm that edits or fails
+mkdir -p "$tmp/nogh"
+for t in bash readlink dirname; do ln -sf "$(command -v "$t")" "$tmp/nogh/$t"; done
+ln -sf "$bin/jq" "$tmp/nogh/jq"
+ln -sf "$bin/npm" "$tmp/nogh/npm"
+sdk_state
+check "sdk try --run without gh exits 1" rc 1 env PATH="$tmp/nogh" "$ws/udan" sdk try --run 4242
+check "sdk try --run without gh says so" out_has "needs the GitHub CLI (gh)"
+check "sdk try --pr without gh exits 1" rc 1 env PATH="$tmp/nogh" "$ws/udan" sdk try --pr 7
+touch "$FAKE_DIR/npm-mutate"
+check "an npm that edits package.json makes sdk try fail" rc 1 udan sdk try "$tmp/local/sdk-x.tgz"
+check "the failure says the files were restored" out_has "They were restored"
+check "package.json and package-lock.json are restored" client_untouched
+sdk_state
+touch "$FAKE_DIR/npm-fail"
+check "a failing npm install makes sdk try exit 1" rc 1 udan sdk try "$tmp/local/sdk-x.tgz"
+check "a failing npm install is named" out_has "npm install failed"
+check "a failing npm ci makes sdk reset exit 1" rc 1 udan sdk reset
+
+# a Client that is missing or has no SDK
+sdk_state
+check "sdk status without an installed SDK exits 1" rc 1 udan sdk status
+check "sdk status without an installed SDK says so" out_has "is not installed in the Client"
+mv "$client" "$tmp/client.off"
+check "sdk status without a Client exits 1" rc 1 udan sdk status
+check "sdk try without a Client exits 1" rc 1 udan sdk try "$tmp/local/sdk-x.tgz"
+check "sdk try without a Client names it" out_has "the Client is not cloned"
+check "sdk reset without a Client exits 1" rc 1 udan sdk reset
+mv "$tmp/client.off" "$client"
+
+# --dry-run
+sdk_state
+check "sdk try <file> --dry-run exits 0" rc 0 udan sdk try "$tmp/local/sdk-x.tgz" --dry-run
+check "sdk try <file> --dry-run prints the npm command" out_has "DRY-RUN: npm install --no-save $tmp/local/sdk-x.tgz"
+check "sdk try <file> --dry-run runs no stub" no_calls
+check "sdk --dry-run try --run exits 0" rc 0 udan --dry-run sdk try --run 4242
+check "sdk try --run --dry-run prints the gh command" out_has "DRY-RUN: gh run download 4242 -R $repo -n sdk-tarball"
+check "sdk try --run --dry-run prints the npm command" out_has "DRY-RUN: npm install --no-save"
+check "sdk try --run --dry-run runs no stub" no_calls
+check "sdk try --pr --dry-run exits 0" rc 0 udan sdk try --pr 7 --dry-run
+check "sdk try --pr --dry-run prints the gh commands" bash -c "grep -q 'DRY-RUN: gh pr view 7' '$tmp/out' && grep -q 'DRY-RUN: gh run list' '$tmp/out'"
+check "sdk try --pr --dry-run runs no stub" no_calls
+check "sdk reset --dry-run exits 0" rc 0 udan sdk reset --dry-run
+check "sdk reset --dry-run prints npm ci" out_has "DRY-RUN: npm ci"
+check "sdk reset --dry-run runs no stub" no_calls
+check "sdk --dry-run leaves no node_modules" [ ! -e "$client/node_modules" ]
+sdk_state
 
 if (( fails > 0 )); then echo "test-udan: ${fails} case(s) failed." >&2; exit 1; fi
 echo "test-udan: all cases passed."
