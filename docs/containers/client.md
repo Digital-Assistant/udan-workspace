@@ -10,7 +10,8 @@ The Client is UDAN's user-facing browser bundle. It ships through two channels
 
 - **Browser extension** (Manifest V3; Chrome today, Firefox, Edge and Safari planned): holds the panel users see,
   content scripts and background worker. Store review queues and auto-updates roll out changes over days to weeks per
-  store.
+  store. How its sign-in reaches Keycloak in each browser is open in
+  [ADR 0004](../adr/0004-extension-sign-in-across-browsers.md).
 - **Hosted `<script>` bundle:** host pages load the latest built Client directly from the UDAN-hosted static site.
   Every host page updates at once on deploy, so TEST-before-PROD is the safeguard rather than versioned URLs.
 

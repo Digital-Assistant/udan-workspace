@@ -33,6 +33,10 @@ the gitignored `repos.local.yaml`. Never name an extra repository in a tracked f
   `./udan sdk try` are for local builds only, and CI refuses a PROD release with a prerelease or non-npm SDK.
 - How LOCAL, TEST and PROD differ, and how a change is promoted:
   [`docs/release-and-environments.md`](docs/release-and-environments.md).
+- The Client signs in from its background worker with PKCE against the `UDAN-Plugin` client `udan-extension`.
+  Each extension id needs a redirect URI and a web origin on that client, or the token request fails CORS.
+  Firefox, Edge and Safari support is planned: read [ADR 0004](docs/adr/0004-extension-sign-in-across-browsers.md)
+  before changing extension sign-in or the realm's extension client.
 - Cross-repository docs (overview, flows, data model, local infrastructure) are in [`docs/`](docs/README.md).
 
 ## Local stack

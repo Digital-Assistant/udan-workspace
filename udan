@@ -69,7 +69,8 @@ Commands:
   up infra       Create infra/.env and the dev certificate if missing, create the network, then start
                  MariaDB, Postgres, Keycloak, Elasticsearch and Nginx in that order. Running containers
                  are left as they are. Fails when MariaDB or Keycloak does not become ready. After Keycloak is
-                 ready it creates the local test users (a failure there only warns).
+                 ready it creates the local test users and adds missing redirect URIs and web origins from
+                 the realm file to the udan-extension client (a failure there only warns).
                  Nginx also loads infra/nginx/conf.d/extra/*.conf.
   up all         up infra, then print the run command of each repository. It does not start them: they are
                  long-running dev servers, so run each one in its own terminal.
@@ -422,7 +423,7 @@ seed_test_users() {
     echo "DRY-RUN: scripts/keycloak-seed-test-users.sh --base-url $KEYCLOAK_URL"
     return 0
   fi
-  step "Local test users"
+  step "Local test users and extension client"
   bash "$script" --base-url "$KEYCLOAK_URL" \
     || warn "Could not create the local test users (see above). Retry: scripts/keycloak-seed-test-users.sh"
 }

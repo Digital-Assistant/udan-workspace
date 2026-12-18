@@ -19,6 +19,12 @@ the Client's `manifest.json` key pins for unpacked builds. Its web origin is `ch
 the extension's worker posts to the token endpoint from that origin without a host permission for Keycloak, so
 without it Keycloak sends no `Access-Control-Allow-Origin`, Chrome drops the tokens and the panel says "Could not
 reach the sign-in service". Add other ids, as a redirect URI and a web origin each, through the admin API.
+The web origin only works for browsers whose extension origin is fixed (Chromium); other browsers are open in
+[ADR 0004](../../../docs/adr/README.md).
+
+An existing Keycloak volume does not re-import the realm, so `./udan up infra` also brings `udan-extension` up to
+this file: `scripts/keycloak-seed-test-users.sh` adds its missing redirect URIs and web origins through the admin
+API. It only adds, so ids you added yourself stay.
 
 ## Dev secret
 
