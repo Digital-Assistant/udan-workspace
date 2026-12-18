@@ -45,6 +45,17 @@ Ubuntu; for another distro, see the Docker Engine install page for it.
    ```
 
 4. Open a new WSL terminal (the group change needs a new login) and run `docker ps`.
+5. Keep the distro running when no WSL terminal is open. By default WSL stops a distro 15 seconds after its last
+   session ends, and Docker Engine and the whole stack stop with it: Keycloak is then down, and the Client's
+   sign-in window cannot load. Turn the idle shutdown off in `%UserProfile%\.wslconfig` on Windows:
+
+   ```ini
+   [general]
+   instanceIdleTimeout=-1
+   ```
+
+   Then run `wsl --shutdown` in PowerShell and open the distro again. The containers start again by themselves.
+   Docker Desktop users do not need this: Docker Desktop keeps its own VM running.
 
 WSL forwards the published ports to the Windows host, so Windows programs reach the stack on `localhost` as they do
 with Docker Desktop.
@@ -218,7 +229,8 @@ With Docker Desktop:
 2. Open Settings > Resources > WSL integration and turn on your distro. Choose Apply and restart.
 3. Open a new WSL terminal and run `docker ps`.
 
-With [Docker Engine inside WSL](#docker-engine-inside-wsl): run `sudo systemctl start docker`. If `docker ps` says
+With [Docker Engine inside WSL](#docker-engine-inside-wsl): if the stack stops whenever you close the last WSL
+terminal, set `instanceIdleTimeout=-1` (step 5 there). Otherwise run `sudo systemctl start docker`. If `docker ps` says
 `permission denied` on the socket, your user is not in the `docker` group yet: run the `usermod` step and open a new
 WSL terminal.
 
