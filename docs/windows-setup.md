@@ -9,13 +9,71 @@ in Windows. This page is for a developer who sets up the local stack on a Window
 |---|---|
 | Windows | 10 (version 2004 or later) or 11, with WSL 2 enabled |
 | Linux distro | Any WSL 2 distro. Check with `wsl -l -v`: the `VERSION` column must say `2` |
-| Docker Desktop | Settings > Resources > WSL integration: turn it on for your distro |
+| Docker | Docker Desktop with Settings > Resources > WSL integration turned on for your distro, or Docker Engine installed in the distro (see [Docker Engine inside WSL](#docker-engine-inside-wsl)) |
 | Docker memory | 8 GB for the WSL 2 VM (see [Elasticsearch runs out of memory](#elasticsearch-runs-out-of-memory)) |
 | VS Code | With the Remote - WSL extension (optional, recommended) |
 | Browser | Chrome, to load the unpacked Client extension |
 
 The tools for building the repositories (JDK 21, Node 22, `jq`, `git`, `curl`, `openssl`) live in the distro. The
-[toolchain script](#first-run) installs the first three if you do not have them.
+[toolchain script](#first-run) installs the first three into `~/.local/udan`. It checks only its own folder, not
+the distro's packages, so skip it if your distro already has them.
+
+## Docker Engine inside WSL
+
+Docker Desktop is not required. You can install Docker Engine in the distro instead. These commands are for
+Ubuntu; for another distro, see the Docker Engine install page for it.
+
+1. Check that systemd is on: `/etc/wsl.conf` must hold `systemd=true` under `[boot]`. New Ubuntu installs have it.
+   If you add it, run `wsl --shutdown` in PowerShell and open the distro again.
+2. Install Docker Engine and the Compose plugin from Docker's apt repository:
+
+   ```bash
+   sudo install -m 0755 -d /etc/apt/keyrings
+   sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+   echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] \
+     https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo "$VERSION_CODENAME") stable" |
+     sudo tee /etc/apt/sources.list.d/docker.list >/dev/null
+   sudo apt-get update
+   sudo apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+   ```
+
+3. Let your user run Docker without `sudo`, and start it now and at every boot:
+
+   ```bash
+   sudo usermod -aG docker "$USER"
+   sudo systemctl enable --now docker
+   ```
+
+4. Open a new WSL terminal (the group change needs a new login) and run `docker ps`.
+
+WSL forwards the published ports to the Windows host, so Windows programs reach the stack on `localhost` as they do
+with Docker Desktop.
+
+## Put the WSL disk on another drive
+
+The distro's disk is on `C:` by default. To keep the clone in the Linux filesystem and still use another drive, move
+the whole disk. In PowerShell:
+
+```powershell
+wsl --shutdown
+wsl --manage <distro> --move D:\wsl\<distro>
+```
+
+If the move stops with an error, check whether `ext4.vhdx` already arrived in the target folder. When it did, and
+`wsl -d <distro>` now fails, register the disk where it is under a new name, then make that name the default:
+
+```powershell
+wsl --import-in-place <new-name> D:\wsl\<distro>\ext4.vhdx
+wsl --set-default <new-name>
+```
+
+A distro registered this way signs in as `root`. Add your user to `/etc/wsl.conf`, then run
+`wsl --terminate <new-name>`:
+
+```ini
+[user]
+default=<user>
+```
 
 ## Clone inside WSL
 
@@ -113,13 +171,54 @@ git status
 Use `scripts/fix-line-endings.sh --check` to list the affected files without changing them. To stop it from coming
 back, clone inside WSL and edit with VS Code Remote - WSL.
 
+### A script fails with `Permission denied`
+
+Symptoms: `./scripts/<name>.sh: Permission denied`, and `git diff --summary` shows `mode change 100755 => 100644`.
+A Windows program that saved the file through `\\wsl.localhost\...` wrote it again without the executable bit.
+
+Fix: `chmod +x <file>`. To stop it from coming back, edit with VS Code Remote - WSL or an editor inside WSL.
+
+### Windows programs do not start from WSL
+
+Symptoms: `code .` or `explorer.exe .` fails with `cannot execute binary file: Exec format error`, and tools that
+open a browser or copy to the clipboard (for example `gh auth login`) cannot. With systemd on, `systemd-binfmt`
+can drop the WSL entry that runs Windows programs: `/proc/sys/fs/binfmt_misc/WSLInterop` is missing.
+
+Fix: register the entry again at every boot, then restart the distro.
+
+```bash
+echo ':WSLInterop:M::MZ::/init:PF' | sudo tee /etc/binfmt.d/WSLInterop.conf
+```
+
+Then run `wsl --terminate <distro>` in PowerShell and open a new WSL terminal. Until it is fixed, open the URL that
+`gh auth login` prints in a Windows browser yourself.
+
 ### Docker is not found in WSL
 
 Symptoms: `docker: command not found`, or `./udan doctor` reports that Docker is down.
 
+With Docker Desktop:
+
 1. Start Docker Desktop on Windows.
 2. Open Settings > Resources > WSL integration and turn on your distro. Choose Apply and restart.
 3. Open a new WSL terminal and run `docker ps`.
+
+With [Docker Engine inside WSL](#docker-engine-inside-wsl): run `sudo systemctl start docker`. If `docker ps` says
+`permission denied` on the socket, your user is not in the `docker` group yet: run the `usermod` step and open a new
+WSL terminal.
+
+### `scripts/check.sh` fails the Mermaid check
+
+Symptoms: `FAIL mermaid`, with `error while loading shared libraries: libnspr4.so` in the output. The headless
+Chrome that renders the diagrams needs libraries that a WSL distro does not ship. On Ubuntu 24.04:
+
+```bash
+sudo apt-get install -y libnss3 libnspr4 libatk1.0-0t64 libatk-bridge2.0-0t64 libcups2t64 libxkbcommon0 \
+  libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 libpango-1.0-0 libcairo2 libasound2t64
+```
+
+`check.sh` skips `shellcheck` and `gitleaks` when they are missing. Install them to run every check:
+`sudo apt-get install -y shellcheck gitleaks`.
 
 ### Elasticsearch runs out of memory
 
@@ -132,7 +231,7 @@ WSL 2 uses half of the machine's RAM by default. Set 8 GB in `%UserProfile%\.wsl
 memory=8GB
 ```
 
-Then run `wsl --shutdown` in PowerShell and start Docker Desktop and your distro again.
+Then run `wsl --shutdown` in PowerShell and start your distro again (and Docker Desktop, if you use it).
 
 ### A port is already in use
 
