@@ -24,8 +24,9 @@ repos:
     branch: dev
     visibility: public
     # Needs JDK 21 on JAVA_HOME (or first on PATH). Resolves the locked dependencies and compiles; needs no running services.
-    # Source: README.md "Setup (non-interactive)".
-    build: ./gradlew assemble
+    # testClasses also fetches the test dependencies and compiles the tests, which quarkusDev needs for continuous
+    # testing, so the first ./start-server.sh downloads nothing. Source: README.md "Setup (non-interactive)".
+    build: ./gradlew assemble testClasses
     needs: java
     # Run ./sync-credentials.sh once first (creates local-secrets.properties from the workspace infra).
     # Runs pre-flight-check.sh (needs the local infrastructure up), then ./gradlew quarkusDev on port 11081.
