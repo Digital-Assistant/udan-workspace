@@ -68,10 +68,17 @@ Commands:
                  whose build tools (its "needs") are missing is not built and counts as a failure.
   up infra       Create infra/.env and the dev certificate if missing, create the network, then start
                  MariaDB, Postgres, Keycloak, Elasticsearch and Nginx in that order. Running containers
-                 are left as they are. Fails when MariaDB or Keycloak does not become ready.
+                 are left as they are. Fails when MariaDB or Keycloak does not become ready. After Keycloak is
+                 ready it creates the local test users (a failure there only warns).
                  Nginx also loads infra/nginx/conf.d/extra/*.conf.
   up all         up infra, then print the run command of each repository. It does not start them: they are
                  long-running dev servers, so run each one in its own terminal.
+  token [--realm UDAN|UDAN-Plugin] [--user NAME]
+                 Print a bearer token for a local test user (default realm UDAN, user local-tester; the other
+                 user is local-admin) and nothing else on stdout, so scripts and agents can run:
+                 curl -H "Authorization: Bearer $(./udan token)" -H 'UDAN-Realm: UDAN' http://localhost:11081/api/...
+                 The users are created by up infra (scripts/keycloak-seed-test-users.sh); the password is
+                 LOCAL_TEST_PASSWORD in infra/.env and never printed.
   down           Stop the stack's containers in reverse order. Data stays.
   clean          Check that no other container uses the stack's network or volumes, ask, stop the stack,
                  then remove its containers, the network and its named volumes. Deletes all local data.
@@ -395,6 +402,19 @@ wait_keycloak() {
   exit 1
 }
 
+# seed_test_users: create or refresh the local Keycloak test users. A failure warns and never stops the stack.
+seed_test_users() {
+  local script="$ROOT/scripts/keycloak-seed-test-users.sh"
+  [[ -f "$script" ]] || { warn "scripts/keycloak-seed-test-users.sh not found; no test users were created."; return 0; }
+  if (( DRY_RUN )); then
+    echo "DRY-RUN: scripts/keycloak-seed-test-users.sh --base-url $KEYCLOAK_URL"
+    return 0
+  fi
+  step "Local test users"
+  bash "$script" --base-url "$KEYCLOAK_URL" \
+    || warn "Could not create the local test users (see above). Retry: scripts/keycloak-seed-test-users.sh"
+}
+
 up_infra() {
   require_tools openssl
   require_docker
@@ -406,7 +426,7 @@ up_infra() {
     start_service "$name" "$folder" "$container" "$wait"
     case "$folder" in
       mariadb) wait_mariadb "$STARTED" ;;
-      keycloak) wait_keycloak ;;
+      keycloak) wait_keycloak; seed_test_users ;;
     esac
   done
   local extra=("$INFRA"/nginx/conf.d/extra/*.conf)
@@ -952,6 +972,51 @@ doctor_keycloak() {
   else
     doc fail "Keycloak admin login" "could not check (HTTP $code)"
   fi
+  for realm in "${REALMS[@]}"; do
+    resp="$(test_signin "$realm" local-tester)"
+    code="${resp##*$'\n'}"
+    if jq -e '.access_token' >/dev/null 2>&1 <<<"${resp%$'\n'*}"; then
+      doc ok "test user $realm" "local-tester signed in (client udan-local-test)"
+    else
+      doc fail "test user $realm" "local-tester cannot sign in (HTTP ${code:-000}); run scripts/keycloak-seed-test-users.sh"
+    fi
+  done
+}
+
+# local_test_password: LOCAL_TEST_PASSWORD from infra/.env, else the dev default in infra/.env.example.
+local_test_password() {
+  local v
+  v="$(env_get LOCAL_TEST_PASSWORD)"
+  [[ -n "$v" ]] || v="$(dotenv_get "$INFRA/.env.example" LOCAL_TEST_PASSWORD 2>/dev/null || true)"
+  printf '%s' "$v"
+}
+
+# test_signin <realm> <user>: password-grant response and HTTP status (last line), password on stdin only.
+test_signin() {
+  printf 'grant_type=password&client_id=udan-local-test&username=%s&password=%s' "$(urlenc "$2")" \
+    "$(urlenc "$(local_test_password)")" | kc_token "$1"
+}
+
+cmd_token() {
+  local realm=UDAN user=local-tester resp code r ok=0
+  while (( $# )); do
+    case "$1" in
+      --realm) realm="${2:-}"; shift 2 || usage_error "--realm needs a value" ;;
+      --user) user="${2:-}"; shift 2 || usage_error "--user needs a value" ;;
+      *) usage_error "unknown token argument: $1" ;;
+    esac
+  done
+  for r in "${REALMS[@]}"; do [[ "$r" == "$realm" ]] && ok=1; done
+  (( ok )) || usage_error "unknown realm: $realm (use ${REALMS[*]})"
+  [[ "$user" == local-tester || "$user" == local-admin ]] || usage_error "unknown user: $user (use local-tester or local-admin)"
+  { have curl && have jq; } || die "token needs curl and jq."
+  resp="$(test_signin "$realm" "$user")"
+  code="${resp##*$'\n'}"
+  if jq -e '.access_token' >/dev/null 2>&1 <<<"${resp%$'\n'*}"; then
+    jq -r '.access_token' <<<"${resp%$'\n'*}"
+  else
+    die "no token for $user in $realm (HTTP ${code:-000}). Is Keycloak up? Create the users with: scripts/keycloak-seed-test-users.sh"
+  fi
 }
 
 doctor_elasticsearch() {
@@ -1016,6 +1081,8 @@ main() {
   local args=() a flags=1
   for a in "$@"; do
     if (( ! flags )); then args+=("$a"); continue; fi
+    # The arguments of token (--realm, --user) belong to it, not to the global flags.
+    if [[ "${args[0]:-}" == token ]]; then args+=("$a"); continue; fi
     case "$a" in
       --) flags=0 ;;
       --dry-run) DRY_RUN=1 ;;
@@ -1041,6 +1108,7 @@ main() {
     clean) (( ${#args[@]} == 0 )) || usage_error "clean takes no arguments"; cmd_clean ;;
     status) (( ${#args[@]} == 0 )) || usage_error "status takes no arguments"; cmd_status ;;
     doctor) cmd_doctor "${args[@]}" ;;
+    token) cmd_token "${args[@]}" ;;
     reload) (( ${#args[@]} <= 1 )) || usage_error "reload takes one target"; cmd_reload "${args[@]}" ;;
     help) usage ;;
     *) usage_error "unknown command: $cmd" ;;

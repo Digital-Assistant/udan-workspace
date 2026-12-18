@@ -88,12 +88,13 @@ npm, so the two build on their own. There is no local linking between them.
 | Command | What it does |
 | --- | --- |
 | `./udan bootstrap [name] [--no-build]` | Check tools, clone or update the repositories, build them |
-| `./udan up infra` | Create `infra/.env` and the certificate if missing, then start the network, MariaDB, Postgres, Keycloak, Elasticsearch and Nginx in that order |
+| `./udan up infra` | Create `infra/.env` and the certificate if missing, then start the network, MariaDB, Postgres, Keycloak, Elasticsearch and Nginx in that order; once Keycloak is ready it creates the local test users |
 | `./udan up all` | `up infra`, then print each repository's `run` command |
 | `./udan down` | Stop the stack's containers in reverse order; data stays |
 | `./udan clean [--yes]` | Check that no other container uses the stack's network or volumes, ask, stop, then remove the five containers, the network and the named volumes (all local data) |
 | `./udan status` | Container state and health; each repository's branch and changes |
 | `./udan doctor [--json]` | Tools, Docker, `.env`, certificates, containers, ports, logins, realms, Elasticsearch, Server |
+| `./udan token [--realm R] [--user U]` | Print a bearer token for a local test user (see [Local test users](infra/keycloak/realms/README.md#local-test-users)); nothing else goes to stdout |
 | `./udan reload nginx` | Test the nginx configuration, then reload it |
 
 Every command works from any directory (`/path/to/udan-workspace/udan status`). `--dry-run` prints the

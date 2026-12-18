@@ -38,6 +38,9 @@ Use `./udan` to start, stop and check the local stack: `./udan up infra`, `./uda
 `./udan doctor`. `./udan clean` deletes all local data: ask the owner first. `--dry-run` prints the commands
 without running them. See `./udan --help`.
 
+- Local test users `local-tester` and `local-admin` (realms `UDAN` and `UDAN-Plugin`) are created by `./udan up infra`.
+  To call the Server as one of them run `./udan token [--realm R] [--user U]`; it prints only a bearer token. Never open
+  `infra/.env` to find the password. Details: [`infra/keycloak/realms/README.md`](infra/keycloak/realms/README.md#local-test-users).
 - Never create, start, stop or remove containers with raw `docker` or `docker compose` commands.
 - Read-only commands are fine: `docker ps`, `docker logs`, `docker inspect`.
 - Reason: ad hoc containers skip the network, volumes and credentials that the scripts set up. A half-started

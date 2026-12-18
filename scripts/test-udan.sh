@@ -216,6 +216,8 @@ case "$url" in
     case "$kc" in up | backend-refused) code=200 body='{"access_token":"t"}' ;; admin-refused) code=401 body='{"error":"invalid_grant"}' ;; esac ;;
   */realms/UDAN/protocol/openid-connect/token)
     case "$kc" in up | admin-refused) code=200 body='{"access_token":"t"}' ;; backend-refused) code=401 body='{"error":"unauthorized_client"}' ;; esac ;;
+  */realms/UDAN-Plugin/protocol/openid-connect/token)
+    case "$kc" in up | admin-refused | backend-refused) code=200 body='{"access_token":"t"}' ;; esac ;;
   */_cluster/health) [[ -f "$FAKE_DIR/http-es" ]] && code=200 body='{"status":"green"}' ;;
 esac
 if [[ "$code" == 000 ]]; then
@@ -757,6 +759,39 @@ check "clean order: stop, containers, network, volumes" log_seq '^stop nginx-loc
 check "clean acts on names only (no compose down)" log_lacks '^compose -p'
 check "clean removed the stack" bash -c "[ -z \"\$(cat '$FAKE_DIR/exists' '$FAKE_DIR/volumes' 2>/dev/null)\" ] && [ ! -e '$FAKE_DIR/network' ]"
 check "clean kept infra/.env and the certificate" bash -c "[ -f '$ws/infra/.env' ] && [ -f '$ws/infra/nginx/localhost/localhost.crt' ]"
+
+# --- local test users: seed hook and token ------------------------------------------------------------------------
+echo "local test users (stub seed script)"
+printf '#!/usr/bin/env bash\necho "seed $*" >>"$FAKE_DIR/seed.log"\n[[ -f "$FAKE_DIR/seed-fails" ]] && exit 1\nexit 0\n' \
+  >"$ws/scripts/keycloak-seed-test-users.sh"
+chmod +x "$ws/scripts/keycloak-seed-test-users.sh"
+reset_state
+check "up infra --dry-run names the seed script" bash -c "'$ws/udan' up infra --dry-run 2>&1 | grep -q 'DRY-RUN: scripts/keycloak-seed-test-users.sh'"
+check "up infra --dry-run does not run the seed script" [ ! -f "$FAKE_DIR/seed.log" ]
+check "up infra runs the seed script once" bash -c "'$ws/udan' up infra >/dev/null 2>&1 && [ \$(wc -l <'$FAKE_DIR/seed.log') -eq 1 ]"
+check "the seed script gets the Keycloak URL" grep -q -- "--base-url $UDAN_KEYCLOAK_URL" "$FAKE_DIR/seed.log"
+touch "$FAKE_DIR/seed-fails"
+check "a failing seed script only warns: exit 0" rc 0 udan up infra
+check "a failing seed script names the retry command" out_has "scripts/keycloak-seed-test-users.sh"
+rm -f "$FAKE_DIR/seed-fails"
+check "up infra without the seed script warns and exits 0" rc 0 bash -c "mv '$ws/scripts/keycloak-seed-test-users.sh' '$tmp/seed.off'; '$ws/udan' up infra; r=\$?; mv '$tmp/seed.off' '$ws/scripts/keycloak-seed-test-users.sh'; exit \$r"
+check "the missing seed script is named in the warning" out_has "keycloak-seed-test-users.sh not found"
+rm -f "$ws/scripts/keycloak-seed-test-users.sh"
+
+echo "token and test-user doctor check (fake docker)"
+echo up >"$FAKE_DIR/http-keycloak"
+check "token prints only the access token" bash -c "[ \"\$('$ws/udan' token)\" == t ]"
+check "token --realm UDAN-Plugin works" rc 0 udan token --realm UDAN-Plugin --user local-admin
+check "token with an unknown realm exits 2" rc 2 udan token --realm nope
+check "token with an unknown user exits 2" rc 2 udan token --user root
+check "token with an unknown argument exits 2" rc 2 udan token --frob
+echo down >"$FAKE_DIR/http-keycloak"
+check "token with Keycloak down exits 1" rc 1 udan token
+check "token failure points at the seed script" out_has "keycloak-seed-test-users.sh"
+echo up >"$FAKE_DIR/http-keycloak"
+check "token never leaks the password to argv" bash -c "! grep -q 'dev-only-local-test' '$FAKE_DIR/argv.log'"
+check "--help documents token" bash -c "'$ws/udan' --help | grep -q 'token \[--realm'"
+check "doctor reports the test user per realm" bash -c "'$ws/udan' doctor 2>&1 | grep -c 'test user' | grep -qx 2"
 
 # --- doctor, status ------------------------------------------------------------------------------------------------
 echo "doctor and status (fake docker)"

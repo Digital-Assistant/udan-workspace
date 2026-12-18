@@ -157,6 +157,17 @@ else
   fail udan
 fi
 
+# 9b. The Keycloak test-user seed script against a fake Keycloak admin API.
+if [[ ! -f scripts/test-keycloak-seed.sh ]]; then
+  skip keycloak-seed "scripts/test-keycloak-seed.sh does not exist"
+elif ! have jq; then
+  skip keycloak-seed "jq not installed"
+elif scripts/test-keycloak-seed.sh; then
+  pass keycloak-seed
+else
+  fail keycloak-seed
+fi
+
 # 10. Secret scan of the working tree and history (the pre-commit hook scans the staged change instead).
 if (( staged )); then
   skip gitleaks "staged mode: the hook runs gitleaks on the staged change"

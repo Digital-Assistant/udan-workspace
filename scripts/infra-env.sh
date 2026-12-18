@@ -30,6 +30,10 @@ while (( $# > 0 )); do
   esac
 done
 
+# Variables an older infra/.env may lack: their readers fall back to the default in .env.example, so --check
+# does not report them (otherwise ./udan up infra and doctor would fail on every existing checkout).
+OPTIONAL_VARS=(LOCAL_TEST_PASSWORD)
+
 example="$infra/.env.example"
 env_file="$infra/.env"
 [[ -f "$example" ]] || { echo "infra-env: $example not found" >&2; exit 2; }
@@ -42,6 +46,7 @@ if (( check )); then
   [[ -f "$env_file" ]] || { echo "infra-env: $env_file does not exist" >&2; exit 1; }
   missing=0
   while IFS= read -r name; do
+    [[ " ${OPTIONAL_VARS[*]} " == *" $name "* ]] && continue
     if ! names "$env_file" | grep -qx "$name"; then
       echo "missing: $name"
       missing=1

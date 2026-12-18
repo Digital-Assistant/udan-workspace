@@ -48,6 +48,13 @@ PostgreSQL creates the Keycloak database and user on first start from
 `postgres/init/01-create-keycloak-db.sh`. The Keycloak realm files carry one dev-only client secret: see
 [`keycloak/realms/README.md`](keycloak/realms/README.md).
 
+## Local test users
+
+`./udan up infra` runs `scripts/keycloak-seed-test-users.sh` once Keycloak is ready. It creates the users
+`local-tester` and `local-admin` and the sign-in client `udan-local-test` in realms `UDAN` and `UDAN-Plugin`, so a
+fresh checkout can test with a signed-in user at once. Details, the password and the agent workflow:
+[`keycloak/realms/README.md`](keycloak/realms/README.md#local-test-users).
+
 ## Extra routes
 
 Nginx mounts `nginx/conf.d`. Put extra routes in `nginx/conf.d/extra/`; files there are ignored by git. Apply a
