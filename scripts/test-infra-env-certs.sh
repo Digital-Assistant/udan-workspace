@@ -18,11 +18,13 @@ bad() { echo "  FAIL  $1" >&2; fails=$((fails + 1)); }
 expect() { if "${@:2}"; then ok "$1"; else bad "$1"; fi; }
 
 enddate() { openssl x509 -in "$1" -noout -enddate; }
+# file_mode <file>: octal mode on GNU (Linux) and BSD (macOS) stat. GNU first: BSD has no -c, and GNU -f means something else.
+file_mode() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
 
 # --- env ---
 "$ROOT/scripts/infra-env.sh" --dir "$infra" >/dev/null
 expect "env: .env created" test -f "$infra/.env"
-expect "env: mode 600" test "$(stat -c %a "$infra/.env")" = "600"
+expect "env: mode 600" test "$(file_mode "$infra/.env")" = "600"
 echo "EXTRA_KEEP=1" >>"$infra/.env"
 "$ROOT/scripts/infra-env.sh" --dir "$infra" >/dev/null
 expect "env: second run does not overwrite" grep -q '^EXTRA_KEEP=1$' "$infra/.env"
@@ -55,6 +57,40 @@ short="$(enddate "$crt")"
 expect "certs: short-lived certificate is regenerated" grep -q 'expiring in' "$tmp/renew.out"
 expect "certs: renewed certificate has a new end date" test "$short" != "$(enddate "$crt")"
 expect "certs: keycloak copy follows the renewal" cmp -s "$crt" "$infra/keycloak/certs/localhost/localhost.crt"
+
+# A fresh certificate (825 days) is kept: no regeneration message, same end date.
+fresh="$(enddate "$crt")"
+"$ROOT/scripts/infra-certs.sh" --dir "$infra" >"$tmp/keep.out"
+expect "certs: fresh certificate is reported as valid" grep -q 'exists and is valid' "$tmp/keep.out"
+expect "certs: fresh certificate is not regenerated" test "$fresh" = "$(enddate "$crt")"
+
+# Expired branch: a certificate that ended in 2020 (self-signed with 'openssl ca', which takes explicit dates).
+mkdir -p "$tmp/ca"
+: >"$tmp/ca/index.txt"
+echo 01 >"$tmp/ca/serial"
+cat >"$tmp/ca/ca.cnf" <<EOF
+[ca]
+default_ca = CA_default
+[CA_default]
+database = $tmp/ca/index.txt
+serial = $tmp/ca/serial
+new_certs_dir = $tmp/ca
+default_md = sha256
+policy = policy_any
+unique_subject = no
+[policy_any]
+commonName = supplied
+EOF
+openssl req -new -newkey rsa:2048 -nodes -subj "/CN=localhost" \
+  -keyout "$infra/nginx/localhost/localhost.key" -out "$tmp/ca/expired.csr" 2>/dev/null
+openssl ca -batch -notext -selfsign -config "$tmp/ca/ca.cnf" -keyfile "$infra/nginx/localhost/localhost.key" \
+  -in "$tmp/ca/expired.csr" -startdate 200101000000Z -enddate 200102000000Z -out "$crt" 2>/dev/null
+expect "certs: the test certificate is expired" bash -c "! openssl x509 -in '$crt' -noout -checkend 0 >/dev/null"
+gone="$(enddate "$crt")"
+"$ROOT/scripts/infra-certs.sh" --dir "$infra" >"$tmp/expired.out"
+expect "certs: expired certificate is regenerated" grep -q 'expired' "$tmp/expired.out"
+expect "certs: regenerated certificate has a new end date" test "$gone" != "$(enddate "$crt")"
+expect "certs: regenerated certificate is valid for the minimum period" bash -c "openssl x509 -in '$crt' -noout -checkend $((7 * 86400)) >/dev/null"
 
 # Unreadable certificate.
 echo "not a certificate" >"$crt"

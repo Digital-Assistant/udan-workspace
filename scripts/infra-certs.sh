@@ -40,29 +40,35 @@ done
 
 command -v openssl >/dev/null 2>&1 || { echo "infra-certs: openssl not installed" >&2; exit 2; }
 
-# Prints the seconds the certificate is still valid for; fails if it is unreadable.
+# Config file for openssl req (a temp file, not process substitution: LibreSSL on macOS is picky about it).
+cfg=""
+trap '[[ -z "$cfg" ]] || rm -f "$cfg"' EXIT
+
+# Checks a certificate with 'openssl x509 -checkend' (no GNU date needed). Exit code:
+#   0 valid for at least CERT_MIN_VALID_DAYS, 1 unreadable, 2 expired, 3 expires within CERT_MIN_VALID_DAYS.
 cert_valid_for() {
-  local crt=$1 end epoch now
-  end=$(openssl x509 -in "$crt" -noout -enddate 2>/dev/null | cut -d'=' -f2) || return 1
-  [[ -n "$end" ]] || return 1
-  epoch=$(date -d "$end" +%s 2>/dev/null) || return 1
-  now=$(date +%s)
-  echo $((epoch - now))
+  local crt=$1
+  openssl x509 -in "$crt" -noout -enddate >/dev/null 2>&1 || return 1
+  openssl x509 -in "$crt" -noout -checkend 0 >/dev/null 2>&1 || return 2
+  openssl x509 -in "$crt" -noout -checkend $((CERT_MIN_VALID_DAYS * 86400)) >/dev/null 2>&1 || return 3
+  return 0
 }
 
 # generate_cert <dir> <common_name> <file prefix> <sans>
 generate_cert() {
-  local dir=$1 cn=$2 prefix=$3 sans=$4 reason="" remaining
+  local dir=$1 cn=$2 prefix=$3 sans=$4 reason="" state=0
   if (( force )); then
     reason="forced"
   elif [[ ! -f "$dir/${prefix}.crt" || ! -f "$dir/${prefix}.key" ]]; then
     reason="missing"
-  elif ! remaining=$(cert_valid_for "$dir/${prefix}.crt"); then
-    reason="unreadable"
-  elif (( remaining <= 0 )); then
-    reason="expired"
-  elif (( remaining < CERT_MIN_VALID_DAYS * 86400 )); then
-    reason="expiring in $((remaining / 86400)) day(s)"
+  else
+    cert_valid_for "$dir/${prefix}.crt" || state=$?
+    case "$state" in
+      0) ;;
+      1) reason="unreadable" ;;
+      2) reason="expired" ;;
+      *) reason="expiring in less than ${CERT_MIN_VALID_DAYS} day(s)" ;;
+    esac
   fi
 
   if [[ -z "$reason" ]]; then
@@ -72,17 +78,21 @@ generate_cert() {
   echo "Generating certificate for ${cn} in ${dir} (${reason})..."
   # openssl prints progress dots on stderr: keep its output and show it only when it fails.
   local out
+  cfg=$(mktemp "${TMPDIR:-/tmp}/infra-certs.XXXXXX") || { echo "infra-certs: cannot create a temp file" >&2; return 1; }
+  printf '[dn]\nCN=%s\n[req]\ndistinguished_name = dn\n[EXT]\nsubjectAltName=%s\nkeyUsage=digitalSignature\nextendedKeyUsage=serverAuth\n' \
+    "$cn" "$sans" >"$cfg"
   if ! out=$(openssl req -x509 -out "$dir/${prefix}.crt" -keyout "$dir/${prefix}.key" \
     -newkey rsa:2048 -nodes -sha256 -days "$CERT_VALID_DAYS" \
-    -subj "/CN=${cn}" -extensions EXT -config <(
-      printf '[dn]\nCN=%s\n[req]\ndistinguished_name = dn\n[EXT]\nsubjectAltName=%s\nkeyUsage=digitalSignature\nextendedKeyUsage=serverAuth\n' \
-        "$cn" "$sans"
-    ) 2>&1); then
+    -subj "/CN=${cn}" -extensions EXT -config "$cfg" 2>&1); then
+    rm -f "$cfg"
+    cfg=""
     echo "infra-certs: openssl could not write the certificate to ${dir}:" >&2
     printf '%s\n' "$out" | grep -vE '^[.+*]*$' >&2 || true
     echo "infra-certs: check that ${dir} exists and that you own it (a folder that Docker created belongs to root)." >&2
     return 1
   fi
+  rm -f "$cfg"
+  cfg=""
   # .pem aliases (Keycloak and MariaDB read these names).
   cp "$dir/${prefix}.crt" "$dir/cert.pem"
   cp "$dir/${prefix}.key" "$dir/privkey.pem"

@@ -1,0 +1,6 @@
+# Enforce LF line endings in every checkout (Linux, macOS, WSL 2).
+* text=auto eol=lf
+
+# Windows batch files need CRLF.
+*.cmd text eol=crlf
+*.bat text eol=crlf

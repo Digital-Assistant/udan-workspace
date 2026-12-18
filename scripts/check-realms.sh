@@ -16,6 +16,8 @@ ENV_EXAMPLE="$ROOT/infra/.env.example"
 DEV_SECRET="dev-only-backend-service-secret-change-me"
 # Hosts allowed in any string of the realm files (compared in lower case, after the scheme is stripped).
 ALLOWED_HOSTS='^(localhost|127\.0\.0\.1|lcnkfnijlogkgifbfhkcnmndhabnloco\.chromiumapp\.org)$'
+# The one non-host origin allowed: the pinned extension id, as udan-extension's web origin (CORS for its token request).
+EXT_ORIGIN='chrome-extension://lcnkfnijlogkgifbfhkcnmndhabnloco'
 
 command -v jq >/dev/null 2>&1 || { echo "check-realms: jq not installed" >&2; exit 2; }
 
@@ -61,6 +63,10 @@ assert "$P" "udan-extension is public with PKCE S256 and standard flow only, no 
 assert "$P" "udan-extension redirects only to chromiumapp.org" \
   '.clients[] | select(.clientId == "udan-extension")
    | (.redirectUris | length > 0) and all(.redirectUris[]; test("^https://[a-p]{32}\\.chromiumapp\\.org/\\*$"))'
+assert "$P" "udan-extension web origins are chrome-extension://<id> for exactly its redirect ids" \
+  '.clients[] | select(.clientId == "udan-extension")
+   | ([.redirectUris[] | capture("^https://(?<id>[a-p]{32})\\.").id | "chrome-extension://" + .] | sort)
+     == ((.webOrigins // []) | sort)'
 
 # $s below is a jq variable (--arg), not a shell one.
 # shellcheck disable=SC2016
@@ -87,7 +93,7 @@ for f in "$U" "$P"; do
   fi
   # Any scheme in any case, or a scheme-relative "//host". The host keeps "*", so a wildcard host never matches
   # the allow-list and fails.
-  hosts_bad="$(jq -r '.. | strings' "$f" | grep -oiE '([a-z][a-z0-9+.-]*:)?//[^/:"[:space:]]+' \
+  hosts_bad="$(jq -r '.. | strings' "$f" | grep -vxF "$EXT_ORIGIN" | grep -oiE '([a-z][a-z0-9+.-]*:)?//[^/:"[:space:]]+' \
     | sed -E 's#^([A-Za-z][A-Za-z0-9+.-]*:)?//##' | tr '[:upper:]' '[:lower:]' \
     | grep -vE "$ALLOWED_HOSTS" || true)"
   if [[ -n "$hosts_bad" ]]; then bad "$(basename "$f"): host not allowed: ${hosts_bad//$'\n'/, }"; else ok "only local hosts"; fi

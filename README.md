@@ -43,8 +43,8 @@ npm, so the two build on their own. There is no local linking between them.
 
 ## Requirements
 
-- Linux, or Windows with WSL2. macOS is not supported: `./udan` needs bash 4.4 or later and GNU coreutils
-  (`date -d`, `readlink -f`, `stat -c`).
+- Linux, macOS, or Windows with WSL 2. `./udan` needs bash 4.4 or later. See [macOS](#macos) and
+  [Windows (WSL 2)](#windows-wsl-2) below.
 - For the infrastructure (`up`, `down`, `clean`, `status`, `doctor`, `reload`): Docker with the Compose v2
   plugin (`docker compose`), `git`, `jq`, `openssl` and `curl`.
 - For `./udan bootstrap`: `git`, plus the build tools each repository lists under `needs` in `repos.yaml`:
@@ -53,6 +53,25 @@ npm, so the two build on their own. There is no local linking between them.
   Node 22 and `npm` for the Client and the SDK. A repository whose tools are missing is still cloned, but not
   built, and `bootstrap` names the missing tool and exits 1. `./udan doctor` reports missing build tools as
   warnings only.
+
+### macOS
+
+Install the Homebrew prerequisites first. Stock macOS ships Bash 3.2, which `./udan` cannot run under.
+
+- Run `brew install bash coreutils jq`.
+- Put Homebrew's `bin` directory before `/bin` in `PATH`, so `#!/usr/bin/env bash` finds Bash 5. That
+  directory is `/opt/homebrew/bin` on Apple Silicon and `/usr/local/bin` on Intel. Check it with
+  `bash --version`: the major version must be 5.
+- Install JDK 21 and Node 22.
+- Use Docker Desktop, OrbStack or Colima, and give the Docker VM 6 to 8 GB of RAM.
+
+The workspace scripts need no `gnubin` directory on `PATH`. The checklist in
+[`docs/cross-platform-verification.md`](docs/cross-platform-verification.md) lists what to run on a Mac.
+
+### Windows (WSL 2)
+
+Run the workspace inside WSL 2, with the clone in the WSL filesystem and not under `/mnt/<drive>`. The full
+steps are in [`docs/windows-setup.md`](docs/windows-setup.md).
 
 ## Quick start
 

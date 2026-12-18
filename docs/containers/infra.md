@@ -94,10 +94,11 @@ ignores `certs/`, `*.pem`, `*.key` and `*.crt`.
 
 The realm files are in [`infra/keycloak/realms/`](../../infra/keycloak/realms/README.md). The public client
 `udan-extension` uses authorization code with PKCE (S256). It has no secret and no direct
-grants. Its redirect URI is `https://<extension-id>.chromiumapp.org/*`. A realm import seeds only a fresh Keycloak:
-a running Keycloak with an older realm keeps its clients until the realm is changed through the admin API or the
-volume is wiped. Development credentials come from a local `.env` file and are never committed. The one
-exception is the dev-only `backend-service` secret in the realm files; see
+grants. Its redirect URI is `https://<extension-id>.chromiumapp.org/*` and its web origin is
+`chrome-extension://<extension-id>`, so Keycloak allows the worker's token request (CORS). A realm import
+seeds only a fresh Keycloak: a running Keycloak with an older realm keeps its clients until the realm is changed
+through the admin API or the volume is wiped. Development credentials come from a local `.env` file and are
+never committed. The one exception is the dev-only `backend-service` secret in the realm files; see
 [the realms README](../../infra/keycloak/realms/README.md).
 
 ## Extra routes
