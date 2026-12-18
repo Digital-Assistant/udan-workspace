@@ -90,6 +90,18 @@ Commands:
                  Missing build tools are warnings. Exits 1 when a required check fails.
   reload nginx   Test the nginx configuration in the running container, then reload it. Use it after you
                  add or change a file in infra/nginx/conf.d/extra/.
+  sdk try <file.tgz>
+  sdk try --run <id>
+  sdk try --pr <n>
+                 Try an SDK build in the Client without editing a tracked file. It installs the tarball into
+                 Digital_Assistant_Client with npm install --no-save. --run <id> downloads the sdk-tarball
+                 artifact of that CI run in Digital-Assistant/Digital-Assistant-SDK and checks it against
+                 SHA256SUMS; --pr <n> uses the newest successful ci.yml run of that pull request's branch.
+                 --run and --pr need the GitHub CLI (gh). It fails, and restores package.json and
+                 package-lock.json, if npm changed either of them.
+  sdk reset      Run npm ci in the Client: back to the SDK version that package.json pins.
+  sdk status     Print the SDK version pinned by the Client and the installed one, and whether they match.
+                 Exits 0 in both cases, 1 when the Client or its installed SDK is missing.
   help           Show this text.
 
 Flags:
@@ -1075,6 +1087,200 @@ cmd_doctor() {
   (( DOC_FAILS == 0 ))
 }
 
+# --- sdk ----------------------------------------------------------------------------------------------------
+
+SDK_REPO="Digital-Assistant/Digital-Assistant-SDK"
+SDK_PKG="@udan/digital-assistant-sdk"
+SDK_TMP=""
+sdk_cleanup() { [[ -z "$SDK_TMP" ]] || rm -rf -- "$SDK_TMP"; }
+
+# file_sum <file>: SHA-256 of the file, or "absent". Uses shasum where sha256sum is missing (macOS).
+file_sum() {
+  [[ -f "$1" ]] || { echo absent; return 0; }
+  if have sha256sum; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi
+}
+
+# sdk_client: the Client directory. Fails when it is missing.
+sdk_client() {
+  local d="$ROOT/Digital_Assistant_Client"
+  [[ -d "$d" ]] || die "the Client is not cloned: $d not found. Run ./udan bootstrap client first."
+  printf '%s' "$d"
+}
+
+# sdk_installed <client>: the installed SDK version, or empty when it is not installed.
+sdk_installed() {
+  local f="$1/node_modules/$SDK_PKG/package.json"
+  [[ -f "$f" ]] || return 0
+  jq -r '.version // empty' "$f"
+}
+
+# sdk_pinned <client>: the SDK version in the Client's package.json, or empty.
+sdk_pinned() {
+  [[ -f "$1/package.json" ]] || return 0
+  jq -r --arg p "$SDK_PKG" '.dependencies[$p] // .devDependencies[$p] // empty' "$1/package.json"
+}
+
+# sdk_verify <dir>: dir holds exactly one .tgz and a SHA256SUMS that lists it and matches. Prints the tarball path.
+sdk_verify() {
+  local dir="$1" tgzs=() sums="$1/SHA256SUMS"
+  shopt -s nullglob
+  tgzs=("$dir"/*.tgz)
+  shopt -u nullglob
+  (( ${#tgzs[@]} == 1 )) || die "the artifact must hold exactly one .tgz, found ${#tgzs[@]}."
+  [[ -f "$sums" ]] || die "the artifact has no SHA256SUMS; the tarball is not verified, so it is not installed."
+  grep -qF -- "${tgzs[0]##*/}" "$sums" || die "SHA256SUMS does not list ${tgzs[0]##*/}; the tarball is not verified."
+  if have sha256sum; then (cd "$dir" && sha256sum -c SHA256SUMS >&2) || die "checksum mismatch: ${tgzs[0]##*/} is not what CI built."
+  elif have shasum; then (cd "$dir" && shasum -a 256 -c SHA256SUMS >&2) || die "checksum mismatch: ${tgzs[0]##*/} is not what CI built."
+  else die "neither sha256sum nor shasum is installed; cannot verify the tarball."; fi
+  ok "checksum of ${tgzs[0]##*/} matches SHA256SUMS" >&2
+  printf '%s' "${tgzs[0]}"
+}
+
+# sdk_download <run id>: downloads and verifies the sdk-tarball artifact of a run. Prints the tarball path.
+sdk_download() {
+  local id="$1" dl
+  if (( DRY_RUN )); then
+    run gh run download "$id" -R "$SDK_REPO" -n sdk-tarball -D "<tmpdir>" >&2
+    printf '%s' "<tmpdir>/<sdk>.tgz"
+    return 0
+  fi
+  dl="$SDK_TMP/run-$id"
+  mkdir -p "$dl"
+  step "Download the sdk-tarball artifact of run $id" >&2
+  gh run download "$id" -R "$SDK_REPO" -n sdk-tarball -D "$dl" >&2 \
+    || die "could not download the sdk-tarball artifact of run $id from $SDK_REPO (is the run finished and not expired?)."
+  sdk_verify "$dl"
+}
+
+# sdk_run_of_pr <n>: the id of the newest successful ci.yml run on the pull request's branch.
+sdk_run_of_pr() {
+  local n="$1" branch id
+  if (( DRY_RUN )); then
+    run gh pr view "$n" -R "$SDK_REPO" --json headRefName >&2
+    run gh run list -R "$SDK_REPO" --workflow ci.yml --branch "<head branch of PR $n>" --status success --limit 1 \
+      --json databaseId >&2
+    printf '%s' "<run id>"
+    return 0
+  fi
+  branch="$(gh pr view "$n" -R "$SDK_REPO" --json headRefName | jq -r '.headRefName // empty')" \
+    || die "could not read pull request $n of $SDK_REPO."
+  [[ -n "$branch" ]] || die "pull request $n of $SDK_REPO has no head branch."
+  id="$(gh run list -R "$SDK_REPO" --workflow ci.yml --branch "$branch" --status success --limit 1 \
+    --json databaseId | jq -r '.[0].databaseId // empty')" || die "could not list the ci.yml runs of branch $branch."
+  [[ -n "$id" ]] || die "no successful ci.yml run found for pull request $n (branch $branch). Wait for CI, or pass --run <id>."
+  info "pull request $n: branch $branch, run $id" >&2
+  printf '%s' "$id"
+}
+
+# sdk_install <tgz> <client>: npm install --no-save, with a guard on package.json and package-lock.json.
+sdk_install() {
+  local tgz="$1" client="$2" b_pkg b_lock a_pkg a_lock rc=0 v
+  b_pkg="$(file_sum "$client/package.json")"
+  b_lock="$(file_sum "$client/package-lock.json")"
+  step "Install $tgz into the Client (npm install --no-save)"
+  (cd "$client" && run npm install --no-save "$tgz") || rc=$?
+  a_pkg="$(file_sum "$client/package.json")"
+  a_lock="$(file_sum "$client/package-lock.json")"
+  if [[ "$a_pkg" != "$b_pkg" || "$a_lock" != "$b_lock" ]]; then
+    git -C "$client" checkout -- package.json package-lock.json \
+      || warn "could not restore package.json and package-lock.json; run: git -C $client checkout -- package.json package-lock.json"
+    die "npm changed package.json or package-lock.json in the Client. They were restored. Nothing tracked may change."
+  fi
+  (( rc == 0 )) || die "npm install failed (exit $rc); see the error above. ./udan sdk reset restores the pinned SDK."
+  if (( DRY_RUN )); then step "Dry run done; nothing was changed."; return 0; fi
+  v="$(sdk_installed "$client")"
+  [[ -n "$v" ]] || die "npm finished, but $SDK_PKG is not installed in the Client."
+  ok "installed $SDK_PKG $v in the Client (not saved; ./udan sdk reset goes back to the pin)"
+}
+
+sdk_try() {
+  local source="" value="" tgz id client
+  while (( $# )); do
+    case "$1" in
+      --run | --pr)
+        [[ -z "$source" ]] || usage_error "sdk try takes one of <file.tgz>, --run <id>, --pr <n>"
+        source="$1"
+        value="${2:-}"
+        [[ "$value" =~ ^[0-9]+$ ]] || usage_error "sdk try $1 needs a number"
+        shift 2
+        ;;
+      -*) usage_error "unknown sdk try argument: $1" ;;
+      *)
+        [[ -z "$source" ]] || usage_error "sdk try takes one of <file.tgz>, --run <id>, --pr <n>"
+        source="file"
+        value="$1"
+        shift
+        ;;
+    esac
+  done
+  [[ -n "$source" ]] || usage_error "sdk try needs a tarball (<file.tgz>), --run <id> or --pr <n>"
+  if [[ "$source" == file ]]; then
+    [[ "$value" == *.tgz ]] || usage_error "sdk try needs a .tgz file, not '$value'"
+    [[ -f "$value" ]] || die "file not found: $value"
+  fi
+  require_tools jq npm
+  if [[ "$source" != file ]]; then
+    have gh || die "sdk try $source needs the GitHub CLI (gh). Install it from https://cli.github.com and run 'gh auth login'."
+  fi
+  client="$(sdk_client)"
+  if [[ "$source" != file ]] && (( ! DRY_RUN )); then
+    # Not inside $(...): the folder must be known here, so that the exit trap removes it.
+    SDK_TMP="$(mktemp -d)"
+    trap sdk_cleanup EXIT
+  fi
+  case "$source" in
+    file) tgz="$(cd "$(dirname -- "$value")" && pwd -P)/$(basename -- "$value")" ;;
+    --run) tgz="$(sdk_download "$value")" ;;
+    --pr)
+      id="$(sdk_run_of_pr "$value")"
+      tgz="$(sdk_download "$id")"
+      ;;
+  esac
+  sdk_install "$tgz" "$client"
+}
+
+sdk_reset() {
+  local client v
+  require_tools npm jq
+  client="$(sdk_client)"
+  step "Restore the pinned SDK in the Client (npm ci)"
+  (cd "$client" && run npm ci) || die "npm ci failed in the Client; see the error above."
+  (( DRY_RUN )) && return 0
+  v="$(sdk_installed "$client")"
+  ok "$SDK_PKG ${v:-not installed} (pin: $(sdk_pinned "$client"))"
+}
+
+sdk_status() {
+  local client pinned installed
+  require_tools jq
+  client="$(sdk_client)"
+  pinned="$(sdk_pinned "$client")"
+  installed="$(sdk_installed "$client")"
+  [[ -n "$installed" ]] || die "$SDK_PKG is not installed in the Client. Run ./udan bootstrap client or ./udan sdk reset."
+  info "pinned:    ${pinned:-none}"
+  info "installed: $installed"
+  if [[ "$installed" == "$pinned" ]]; then ok "matches pin"
+  else warn "differs from pin (run ./udan sdk reset)"; fi
+}
+
+cmd_sdk() {
+  local rest=() a
+  for a in "$@"; do
+    case "$a" in
+      --dry-run) DRY_RUN=1 ;;
+      -h | --help) usage; exit 0 ;;
+      *) rest+=("$a") ;;
+    esac
+  done
+  case "${rest[0]:-}" in
+    try) sdk_try "${rest[@]:1}" ;;
+    reset) (( ${#rest[@]} == 1 )) || usage_error "sdk reset takes no arguments"; sdk_reset ;;
+    status) (( ${#rest[@]} == 1 )) || usage_error "sdk status takes no arguments"; sdk_status ;;
+    "") usage_error "sdk needs a subcommand: try, reset or status" ;;
+    *) usage_error "unknown sdk subcommand: ${rest[0]} (use try, reset or status)" ;;
+  esac
+}
+
 # --- main ---------------------------------------------------------------------------------------------------
 
 main() {
@@ -1082,7 +1288,8 @@ main() {
   for a in "$@"; do
     if (( ! flags )); then args+=("$a"); continue; fi
     # The arguments of token (--realm, --user) belong to it, not to the global flags.
-    if [[ "${args[0]:-}" == token ]]; then args+=("$a"); continue; fi
+    # The same for sdk (--run, --pr; its --dry-run is read by cmd_sdk).
+    if [[ "${args[0]:-}" == token || "${args[0]:-}" == sdk ]]; then args+=("$a"); continue; fi
     case "$a" in
       --) flags=0 ;;
       --dry-run) DRY_RUN=1 ;;
@@ -1110,6 +1317,7 @@ main() {
     doctor) cmd_doctor "${args[@]}" ;;
     token) cmd_token "${args[@]}" ;;
     reload) (( ${#args[@]} <= 1 )) || usage_error "reload takes one target"; cmd_reload "${args[@]}" ;;
+    sdk) cmd_sdk "${args[@]}" ;;
     help) usage ;;
     *) usage_error "unknown command: $cmd" ;;
   esac
