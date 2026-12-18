@@ -15,7 +15,10 @@ hold no users, no email server, no identity providers and no keys. The `master` 
 creates it with its defaults and the admin user from `KEYCLOAK_ADMIN` and `KEYCLOAK_ADMIN_PASSWORD`.
 
 `udan-extension` redirects to `https://lcnkfnijlogkgifbfhkcnmndhabnloco.chromiumapp.org/*`, the extension id that
-the Client's `manifest.json` key pins for unpacked builds. Add other ids through the admin API.
+the Client's `manifest.json` key pins for unpacked builds. Its web origin is `chrome-extension://<the same id>`:
+the extension's worker posts to the token endpoint from that origin without a host permission for Keycloak, so
+without it Keycloak sends no `Access-Control-Allow-Origin`, Chrome drops the tokens and the panel says "Could not
+reach the sign-in service". Add other ids, as a redirect URI and a web origin each, through the admin API.
 
 ## Dev secret
 

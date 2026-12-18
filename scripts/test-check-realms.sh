@@ -53,6 +53,11 @@ case_ "service accounts on in UDAN-Plugin fails" 1 "$P" "$be then .serviceAccoun
 case_ "service accounts off in UDAN fails" 1 "$U" "$be then .serviceAccountsEnabled = false else . end)"
 case_ "udan-extension without standard flow fails" 1 "$P" \
   '.clients |= map(if .clientId == "udan-extension" then .standardFlowEnabled = false else . end)'
+ext='.clients |= map(if .clientId == "udan-extension"'
+case_ "udan-extension without its web origin fails" 1 "$P" "$ext then .webOrigins = [] else . end)"
+case_ "udan-extension with another web origin fails" 1 "$P" \
+  "$ext then .webOrigins += [\"chrome-extension://abcdefghijklmnopabcdefghijklmnop\"] else . end)"
+case_ "the extension id over http fails" 1 "$P" "$be then .rootUrl = \"http://lcnkfnijlogkgifbfhkcnmndhabnloco\" else . end)"
 case_ "single-quoted .env.example value with comment and CR passes" 0 "$U" '.' \
   "s/^(KC_BACKEND_SERVICE_SECRET=)(.*)$/\\1'\\2' # dev\\r/"
 case_ "different .env.example value fails" 1 "$U" '.' 's/^(KC_BACKEND_SERVICE_SECRET=).*$/\1other/'

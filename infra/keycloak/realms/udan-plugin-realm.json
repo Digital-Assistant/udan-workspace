@@ -65,7 +65,9 @@
       "redirectUris": [
         "https://lcnkfnijlogkgifbfhkcnmndhabnloco.chromiumapp.org/*"
       ],
-      "webOrigins": [],
+      "webOrigins": [
+        "chrome-extension://lcnkfnijlogkgifbfhkcnmndhabnloco"
+      ],
       "standardFlowEnabled": true,
       "implicitFlowEnabled": false,
       "directAccessGrantsEnabled": false,
