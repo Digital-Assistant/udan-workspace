@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Test for scripts/keycloak-seed-test-users.sh against a fake Keycloak (a stateful fake curl on PATH; no network).
 # Covers: creation, idempotent reruns, role mappings, dry-run, the local-only guard, the password never on a
-# command line, and failures (admin login refused, admin API error).
+# command line, failures (admin login refused, admin API error) and the udan-extension sync (add-only).
 # Usage: scripts/test-keycloak-seed.sh. Needs: bash, jq. Exit code: 0 ok, 1 a case failed, 2 a tool missing.
 set -uo pipefail
 
@@ -16,7 +16,8 @@ check() { local d="$1"; shift; if "$@"; then pass "$d"; else fail "$d"; fi; }
 
 # A workspace copy with its own infra/.env, so the real one is never read.
 ws="$tmp/ws"
-mkdir -p "$ws/scripts/lib" "$ws/infra" "$tmp/bin" "$tmp/state"
+mkdir -p "$ws/scripts/lib" "$ws/infra/keycloak/realms" "$tmp/bin" "$tmp/state"
+cp "$ROOT/infra/keycloak/realms/udan-plugin-realm.json" "$ws/infra/keycloak/realms/"
 cp "$ROOT/scripts/keycloak-seed-test-users.sh" "$ws/scripts/"
 cp "$ROOT/scripts/lib/dotenv.sh" "$ws/scripts/lib/"
 printf 'KEYCLOAK_ADMIN=kcadmin\nKEYCLOAK_ADMIN_PASSWORD=admin-pass-xyz\nLOCAL_TEST_PASSWORD=test-pass-abc\n' >"$ws/infra/.env"
@@ -26,7 +27,8 @@ seed="$ws/scripts/keycloak-seed-test-users.sh"
 export FAKE_STATE="$tmp/state"
 cat >"$tmp/bin/curl" <<'FAKE'
 #!/usr/bin/env bash
-# Fake Keycloak admin API. State: $FAKE_STATE/{clients,users,roles-<user>} (one name per line).
+# Fake Keycloak admin API. State: $FAKE_STATE/{clients,users,roles-<user>} (one name per line), and
+# $FAKE_STATE/ext.json, the UDAN-Plugin udan-extension client (absent: no such client).
 # Logs "METHOD path" to requests.log, the request body to bodies.log and all arguments to argv.log.
 echo "curl $*" >>"$FAKE_STATE/argv.log"
 method=GET out="" wfmt="" url="" body=""
@@ -52,6 +54,9 @@ case "$method $path" in
   "POST /realms/master/protocol/openid-connect/token")
     if [[ -f "$FAKE_STATE/admin-refused" ]]; then code=401 resp='{"error":"invalid_grant"}'
     else resp='{"access_token":"fake-token"}'; fi ;;
+  "GET /admin/realms/UDAN-Plugin/clients?clientId=udan-extension")
+    [[ -f "$FAKE_STATE/ext.json" ]] && resp="[$(cat "$FAKE_STATE/ext.json")]" || resp='[]' ;;
+  "PUT /admin/realms/UDAN-Plugin/clients/ext1") printf '%s' "$body" >"$FAKE_STATE/ext.json"; code=204 ;;
   "GET /admin/realms/"*"/clients?clientId="*)
     r="${path#/admin/realms/}"; r="${r%%/*}"
     grep -qx "$r" "$FAKE_STATE/clients" 2>/dev/null && resp='[{"id":"c1"}]' || resp='[]' ;;
@@ -103,6 +108,36 @@ check "creates no client" [ "$(reqs 'POST .*/clients$')" -eq 0 ]
 check "creates no user" [ "$(reqs 'POST .*/users$')" -eq 0 ]
 check "adds no role" [ "$(reqs 'POST .*role-mappings')" -eq 0 ]
 check "re-applies the password" [ "$(reqs 'PUT .*reset-password')" -eq 4 ]
+
+echo "udan-extension sync"
+id_uri='https://lcnkfnijlogkgifbfhkcnmndhabnloco.chromiumapp.org/*'
+id_origin='chrome-extension://lcnkfnijlogkgifbfhkcnmndhabnloco'
+other='https://abcdefghijklmnopabcdefghijklmnop.chromiumapp.org/*'
+ext() { jq -r "$1" "$FAKE_STATE/ext.json"; }
+reset
+check "no extension client: exits 0" rc 0 run
+check "no extension client: creates none" [ ! -f "$FAKE_STATE/ext.json" ]
+check "no extension client: says so" bash -c "grep -q 'udan-extension absent' '$tmp/out'"
+reset
+jq -n --arg u "$id_uri" '{id:"ext1", clientId:"udan-extension", publicClient:true, redirectUris:[$u], webOrigins:[]}' >"$FAKE_STATE/ext.json"
+check "an old client without web origin: exits 0" rc 0 run
+check "...gets the extension origin" [ "$(ext '.webOrigins | join(" ")')" == "$id_origin" ]
+check "...keeps its other fields" [ "$(ext '.publicClient')" == "true" ]
+check "...says what it added" bash -c "grep -q 'udan-extension gets $id_origin' '$tmp/out'"
+: >"$FAKE_STATE/requests.log"
+check "a second run: exits 0" rc 0 run
+check "...changes nothing" [ "$(reqs 'PUT .*/clients/')" -eq 0 ]
+reset
+jq -n --arg u "$other" --arg o "chrome-extension://abcdefghijklmnopabcdefghijklmnop" \
+  '{id:"ext1", clientId:"udan-extension", redirectUris:[$u], webOrigins:[$o]}' >"$FAKE_STATE/ext.json"
+check "a client with another id: exits 0" rc 0 run
+check "...keeps the other redirect URI and adds the pinned one" [ "$(ext '.redirectUris | sort | join(" ")')" == "$(printf '%s\n' "$other" "$id_uri" | sort | paste -sd ' ')" ]
+check "...keeps the other origin and adds the pinned one" [ "$(ext '.webOrigins | length')" -eq 2 ]
+reset
+jq -n --arg u "$id_uri" '{id:"ext1", clientId:"udan-extension", redirectUris:[$u], webOrigins:[]}' >"$FAKE_STATE/ext.json"
+check "sync dry run: exits 0" rc 0 run --dry-run
+check "...changes nothing" [ "$(ext '.webOrigins | length')" -eq 0 ]
+check "...says what it would add" bash -c "grep -q 'would: UDAN-Plugin: client udan-extension gets' '$tmp/out'"
 
 echo "dry run"
 reset

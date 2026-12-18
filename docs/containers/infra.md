@@ -97,9 +97,10 @@ The realm files are in [`infra/keycloak/realms/`](../../infra/keycloak/realms/RE
 grants. Its redirect URI is `https://<extension-id>.chromiumapp.org/*` and its web origin is
 `chrome-extension://<extension-id>`, so Keycloak allows the worker's token request (CORS). A realm import
 seeds only a fresh Keycloak: a running Keycloak with an older realm keeps its clients until the realm is changed
-through the admin API or the volume is wiped. Development credentials come from a local `.env` file and are
-never committed. The one exception is the dev-only `backend-service` secret in the realm files; see
-[the realms README](../../infra/keycloak/realms/README.md).
+through the admin API or the volume is wiped. For `udan-extension`, `./udan up infra` adds the realm file's missing
+redirect URIs and web origins to the running client (`scripts/keycloak-seed-test-users.sh`). Development
+credentials come from a local `.env` file and are never committed. The one exception is the dev-only
+`backend-service` secret in the realm files; see [the realms README](../../infra/keycloak/realms/README.md).
 
 ## Extra routes
 
