@@ -27,6 +27,8 @@ echo "EXTRA_KEEP=1" >>"$infra/.env"
 "$ROOT/scripts/infra-env.sh" --dir "$infra" >/dev/null
 expect "env: second run does not overwrite" grep -q '^EXTRA_KEEP=1$' "$infra/.env"
 expect "env: --check passes on a full file" bash -c "'$ROOT/scripts/infra-env.sh' --dir '$infra' --check >/dev/null"
+grep -v '^LOCAL_TEST_PASSWORD=' "$infra/.env" >"$tmp/env.opt" && cp "$tmp/env.opt" "$infra/.env"
+expect "env: --check accepts an .env without the optional LOCAL_TEST_PASSWORD" bash -c "'$ROOT/scripts/infra-env.sh' --dir '$infra' --check >/dev/null"
 grep -v '^KC_DB_PASSWORD=' "$infra/.env" >"$tmp/env.cut" && mv "$tmp/env.cut" "$infra/.env"
 expect "env: --check fails on a missing variable" bash -c "! '$ROOT/scripts/infra-env.sh' --dir '$infra' --check >'$tmp/check.out'"
 expect "env: --check names the missing variable" grep -q '^missing: KC_DB_PASSWORD$' "$tmp/check.out"

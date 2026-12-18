@@ -26,6 +26,7 @@ first: see the Server [`README.md`, "Getting Started"][server-start].
 | `./udan up infra` | Creates `infra/.env` and the certificate if missing, creates the network, then starts the services below in order. Running containers are left as they are. Exits 1 when MariaDB or Keycloak does not become ready |
 | `./udan down` | Stops the stack's containers by name, in reverse order. Data stays in the volumes |
 | `./udan status` | State and health of each container |
+| `./udan token` | Prints a bearer token for a local test user (`local-tester`, `local-admin`) created by `up infra`; see the [realms README](../../infra/keycloak/realms/README.md#local-test-users) |
 | `./udan doctor` | Checks tools, Docker, `infra/.env`, certificates, containers, ports, database and Keycloak logins, realms, Elasticsearch and the Server. Exits 1 on a failed check |
 | `./udan reload nginx` | Runs `nginx -t` in the container, then reloads nginx |
 | `./udan clean` | Checks that no other container uses the network or the volumes, asks, stops the stack, then removes its five containers, the network and its named volumes, by name. `infra/.env` and the certificates stay |

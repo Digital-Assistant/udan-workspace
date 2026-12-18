@@ -32,6 +32,42 @@ working.
 
 To use another value, change it in both JSON files and in `infra/.env`, then re-import on a fresh Keycloak.
 
+## Local test users
+
+The realm files hold no users (`scripts/check-realms.sh` enforces it, and an import only seeds a fresh Keycloak).
+The local test users are created through the admin API instead, so they also appear on an existing volume:
+`./udan up infra` runs `scripts/keycloak-seed-test-users.sh` after Keycloak is ready. The script is idempotent, accepts
+only a local Keycloak URL, and a failure only warns. Run it by hand any time:
+`scripts/keycloak-seed-test-users.sh [--dry-run]`.
+
+| Realm | Object | Settings |
+|---|---|---|
+| `UDAN`, `UDAN-Plugin` | Client `udan-local-test` | Public, "Direct access grants" only, no secret, no redirect URIs |
+| `UDAN`, `UDAN-Plugin` | User `local-tester` | Email verified, permanent password, realm role `user` |
+| `UDAN`, `UDAN-Plugin` | User `local-admin` | Email verified, permanent password, realm roles `user` and `admin` |
+
+Realm role `user` is what the Server's `GET /api/users/me` requires; without it the Server answers 403.
+
+| Variable | Dev value | Where it is used |
+|---|---|---|
+| `LOCAL_TEST_PASSWORD` | `dev-only-local-test-change-me` | Password of both users in both realms. Re-applied on every seed run |
+
+The value is dev-only and public like `KC_BACKEND_SERVICE_SECRET`. The variable is optional: an older
+`infra/.env` without it uses the default in `infra/.env.example`. To change it, edit `infra/.env` and run the script
+again.
+
+**Agents and scripts: use `./udan token`, never read `infra/.env`.** It prints one bearer token and nothing else:
+
+```bash
+TOKEN="$(./udan token)"                      # realm UDAN, user local-tester
+TOKEN="$(./udan token --realm UDAN-Plugin --user local-admin)"
+curl -H "Authorization: Bearer $TOKEN" -H 'UDAN-Realm: UDAN' 'http://localhost:11081/api/status/all'
+```
+
+`./udan doctor` checks that `local-tester` can sign in to each realm. `./udan clean` deletes the users with all other
+data, and the next `./udan up infra` creates them again. These accounts exist only on the local stack: never create
+them on a shared, TEST or PROD Keycloak.
+
 ## Service accounts
 
 `backend-service` has service accounts (the client-credentials grant) in `UDAN` only. The Server's pre-flight
