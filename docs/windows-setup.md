@@ -181,17 +181,32 @@ Fix: `chmod +x <file>`. To stop it from coming back, edit with VS Code Remote - 
 ### Windows programs do not start from WSL
 
 Symptoms: `code .` or `explorer.exe .` fails with `cannot execute binary file: Exec format error`, and tools that
-open a browser or copy to the clipboard (for example `gh auth login`) cannot. With systemd on, `systemd-binfmt`
-can drop the WSL entry that runs Windows programs: `/proc/sys/fs/binfmt_misc/WSLInterop` is missing.
+open a browser or copy to the clipboard (for example `gh auth login`) cannot. `/proc/sys/fs/binfmt_misc/` holds
+only `register` and `status`: with systemd on, systemd mounts a new `binfmt_misc` over the one where WSL
+registered `WSLInterop`, the handler that runs Windows programs. A file in `/etc/binfmt.d/` does not help, because
+WSL turns `systemd-binfmt` off.
 
-Fix: register the entry again at every boot, then restart the distro.
+Fix: add a service that registers the handler at every boot.
 
 ```bash
-echo ':WSLInterop:M::MZ::/init:PF' | sudo tee /etc/binfmt.d/WSLInterop.conf
+sudo tee /etc/systemd/system/wsl-interop.service >/dev/null <<'EOF'
+[Unit]
+Description=Register the WSL interop handler so Windows programs run from WSL
+After=proc-sys-fs-binfmt_misc.automount proc-sys-fs-binfmt_misc.mount
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c '[ -e /proc/sys/fs/binfmt_misc/WSLInterop ] || echo ":WSLInterop:M::MZ::/init:PF" > /proc/sys/fs/binfmt_misc/register'
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
+EOF
+sudo systemctl enable wsl-interop.service
 ```
 
-Then run `wsl --terminate <distro>` in PowerShell and open a new WSL terminal. Until it is fixed, open the URL that
-`gh auth login` prints in a Windows browser yourself.
+Then run `wsl --terminate <distro>` in PowerShell, open a new WSL terminal and run `cmd.exe /c ver`. Until it is
+fixed, open the URL that `gh auth login` prints in a Windows browser yourself.
 
 ### Docker is not found in WSL
 
