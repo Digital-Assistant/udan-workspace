@@ -2,6 +2,7 @@
 # Repositories cloned into the root (public or extra) are ignored without being named.
 /*
 !/.gitignore
+!/.gitattributes
 !/README.md
 !/AGENTS.md
 !/CLAUDE.md
