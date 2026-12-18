@@ -249,6 +249,28 @@ printf '#!/usr/bin/env bash\necho 10.0.0\n' >"$bin/npm"
 chmod +x "$bin"/*
 export PATH="$bin:$PATH" UDAN_WAIT_SCALE=0
 unset JAVA_HOME DOCKER_CONTEXT
+
+# PATH with no java on it, for the cases that need java to be missing. A directory that holds a java (a JDK
+# bin, or /usr/bin with a distribution JDK) is replaced by a copy of symlinks to everything else in it, so bash,
+# git and the other tools stay reachable.
+path_without_java() {
+  local d f m out="" i=0
+  local -a dirs
+  IFS=: read -ra dirs <<<"$PATH"
+  for d in "${dirs[@]}"; do
+    if [[ -x "$d/java" ]]; then
+      m="$tmp/path-without-java.$i"
+      i=$((i + 1))
+      rm -rf "$m" && mkdir -p "$m"
+      for f in "$d"/*; do
+        [[ "${f##*/}" == java ]] || ln -s "$f" "$m/"
+      done
+      d="$m"
+    fi
+    out+="${out:+:}$d"
+  done
+  printf '%s' "$out"
+}
 export UDAN_KEYCLOAK_URL="http://127.0.0.1:9" UDAN_ES_URL="http://127.0.0.1:9" UDAN_SERVER_URL="http://127.0.0.1:9"
 
 reset_state() { rm -rf "$FAKE_DIR"; mkdir -p "$FAKE_DIR"; : >"$FAKE_LOG"; }
@@ -824,8 +846,12 @@ check "stack up: logins accepted" bash -c "grep -qE '^ok +MariaDB login udan' '$
 check "stack up: Server is a warning only" doc_line warn Server
 check "doctor --json is valid JSON with ok true" bash -c "'$ws/udan' doctor --json 2>/dev/null | '$REAL_JQ' -e '.ok == true and (.checks | length > 20)' >/dev/null"
 mv "$bin/java" "$bin/java.off"
+# Hide every real java too: a JDK on PATH (scripts/setup-wsl-toolchain.sh puts one there) would make java found.
+saved_path="$PATH"
+PATH="$(path_without_java)"
 check "java missing: doctor still exits 0" rc 0 udan doctor
 check "java missing: a build tools warning that names the repository" doc_line warn 'build tools +missing: java 21 .*to build app'
+PATH="$saved_path"
 mv "$bin/java.off" "$bin/java"
 echo denied >"$FAKE_DIR/mariadb"
 check "MariaDB refuses: exit 1" rc 1 udan doctor
