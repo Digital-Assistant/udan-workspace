@@ -9,6 +9,9 @@
 #   client  udan-local-test  public, direct access grants only (password sign-in for scripts and agents), no secret
 #   user    local-tester     realm role "user"
 #   user    local-admin      realm roles "user" and "admin"
+# In UDAN-Plugin it also brings an existing udan-extension client up to the realm file: the redirect URIs and web
+# origins in infra/keycloak/realms/udan-plugin-realm.json are added when missing. It only adds; ids added through
+# the admin API stay. A realm import seeds only a fresh Keycloak, so without this an older volume keeps old values.
 # Both users get LOCAL_TEST_PASSWORD from infra/.env (falls back to infra/.env.example), re-applied on every run.
 # Admin login: KEYCLOAK_ADMIN and KEYCLOAK_ADMIN_PASSWORD from infra/.env. The password goes to curl on stdin and
 # the token through a mode-600 header file; neither is printed or put on a command line.
@@ -29,7 +32,7 @@ while (( $# )); do
   case "$1" in
     --base-url) base="${2:?--base-url needs a value}"; shift 2 ;;
     --dry-run) dry=1; shift ;;
-    -h | --help) sed -n '2,16p' "${BASH_SOURCE[0]}"; exit 0 ;;
+    -h | --help) sed -n '2,19p' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) die "unknown argument: $1" 2 ;;
   esac
 done
@@ -122,10 +125,38 @@ seed_user() {
   done
 }
 
+# sync_extension_client: add the realm file's redirect URIs and web origins to the running udan-extension client.
+# Without its web origin Keycloak sends no CORS header on the token answer and the extension cannot sign in.
+sync_extension_client() {
+  local realm="UDAN-Plugin" client="udan-extension" file="$ROOT/infra/keycloak/realms/udan-plugin-realm.json"
+  local want cur id merged added
+  [[ -f "$file" ]] || { echo "      $realm: $file not found; $client not checked"; return 0; }
+  want="$(jq -c --arg c "$client" '.clients[] | select(.clientId == $c)
+    | {redirectUris: (.redirectUris // []), webOrigins: (.webOrigins // [])}' "$file")"
+  [[ -n "$want" ]] || return 0
+  cur="$(kc GET "/$realm/clients?clientId=$client" | jq -c '.[0] // empty')"
+  if [[ -z "$cur" ]]; then
+    act "$realm: client $client absent (a fresh realm import creates it); not changed"
+    return 0
+  fi
+  id="$(jq -r '.id' <<<"$cur")"
+  merged="$(jq -c --argjson w "$want" '.redirectUris = ((.redirectUris // []) + ($w.redirectUris - (.redirectUris // [])))
+    | .webOrigins = ((.webOrigins // []) + ($w.webOrigins - (.webOrigins // [])))' <<<"$cur")"
+  added="$(jq -nr --argjson a "$cur" --argjson b "$merged" \
+    '(($b.redirectUris - ($a.redirectUris // [])) + ($b.webOrigins - ($a.webOrigins // []))) | join(", ")')"
+  if [[ -z "$added" ]]; then
+    act "$realm: client $client up to date"
+    return 0
+  fi
+  act "$realm: client $client gets $added"
+  (( dry )) || kc PUT "/$realm/clients/$id" "$merged" >/dev/null
+}
+
 echo "Seeding local test users at $base (dry-run: $dry)"
 for realm in "${REALMS[@]}"; do
   seed_client "$realm"
   seed_user "$realm" local-tester user
   seed_user "$realm" local-admin user admin
 done
+sync_extension_client
 echo "Local test users ready. Sign in with client $CLIENT_ID; get a token with: ./udan token"
