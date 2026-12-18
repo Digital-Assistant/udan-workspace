@@ -57,8 +57,9 @@ fix_file() {
     *.cmd | *.bat | *.CMD | *.BAT) return 0 ;;
   esac
   [[ -f "$f" && ! -L "$f" ]] || return 0
-  # -I skips binary files. -q stops at the first CR.
-  if ! grep -I -q "$CR" "$f" 2>/dev/null; then
+  # -I skips binary files. -q stops at the first match. Only a CR before a line end counts, so the
+  # detection agrees with the fix below (a lone CR inside a line is left alone).
+  if ! grep -I -q "${CR}\$" "$f" 2>/dev/null; then
     return 0
   fi
   found=$((found + 1))
@@ -66,7 +67,12 @@ fix_file() {
     echo "CRLF: $f"
     return 0
   fi
-  awk '{ sub(/\r$/, ""); print }' "$f" >"$tmp"
+  # Keep the end of the file as it was: add a final newline only when the file already had one.
+  local trail=0
+  if [[ -z "$(tail -c 1 "$f")" ]]; then
+    trail=1
+  fi
+  awk -v trail="$trail" 'NR > 1 { printf "\n" } { sub(/\r$/, ""); printf "%s", $0 } END { if (trail == 1) printf "\n" }' "$f" >"$tmp"
   cat "$tmp" >"$f"
   fixed=$((fixed + 1))
   echo "fixed: $f"
