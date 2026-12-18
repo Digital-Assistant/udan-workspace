@@ -46,6 +46,7 @@ flowchart TD
 | Tenant selection | Request header `UDAN-Realm`; no default; a missing header gives `400` | Server `CustomTenantResolver`, `RequireRealmFilter` |
 | Keycloak realms | `UDAN`; `UDAN-Plugin` (the extension's realm) | Keycloak realm import, Server `%dev` tenants |
 | Public sign-in client | `udan-extension` in realm `UDAN-Plugin`: authorization code + PKCE, no secret | Keycloak realm, Client build setting `keycloakPublicClientId` |
+| Extension origin in Keycloak | `udan-extension` lists `chrome-extension://<id>` as a web origin for each extension id; other browsers: [ADR 0004](adr/0004-extension-sign-in-across-browsers.md) (proposed) | Keycloak realm, `scripts/check-realms.sh` |
 | CORS header | The Server must allow the request header `udan-realm` | Server CORS settings |
 | SDK version in the Client | Exact version pinned in the Client's `package.json`; no local linking | Client `package.json` |
 | Distribution & release decoupling | Three channels (extension stores, hosted Client `<script>`, pinned npm SDK); Server serves concurrent versions | [ADR 0003](adr/0003-distribution-channels-and-release-decoupling.md), Server [`client-contract.md`][client-contract] |
