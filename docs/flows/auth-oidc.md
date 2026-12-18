@@ -76,6 +76,10 @@ sequenceDiagram
     W-->>P: new access token
 ```
 
+- The worker's `POST /token` calls are cross-origin requests from `chrome-extension://<id>`. Keycloak must list that
+  origin in the client's web origins, or it sends no CORS header and Chrome drops the tokens. Browsers whose
+  extension origin is random per install (Firefox, Safari) need another mechanism:
+  [ADR 0004](../adr/0004-extension-sign-in-across-browsers.md).
 - The refresh token is an offline token. It stays in the worker (`chrome.storage.local`) and never reaches the page.
 - Sign-out posts the refresh token to Keycloak's logout endpoint. That ends the offline session and the browser
   session.
