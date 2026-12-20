@@ -42,11 +42,16 @@ flowchart LR
     WORKER["Background worker"] -->|"PKCE sign-in, refresh, logout"| KC["Keycloak, realm UDAN-Plugin"]
     WORKER -->|"session calls"| SRV["Server /api"]
     SDKP -->|"REST, bearer, UDAN-Realm"| SRV
-    PANEL <-->|page events| WORKER
+    PANEL <-->|page events| CS["Content script"]
+    CS <-->|"fixed actions only"| WORKER
 ```
 
 The refresh token stays in the worker. The panel gets the short-lived access token only and asks the worker to
 renew it.
+
+Any script on a host page can send page events, so the content script checks them: each event has a fixed worker
+action and a checked shape, and a sign-in request needs a real click on the panel. A page can still request the access
+token. All message names are in one file, `src/messaging/contract.ts` ([Client ADR 0006][messages]).
 
 ## Where to read more
 
@@ -62,4 +67,5 @@ Cross-repository pages in this workspace: [authentication](../flows/auth-oidc.md
 [readme]: https://github.com/Digital-Assistant/Digital_Assistant_Client/blob/dev/README.md
 [signin]: https://github.com/Digital-Assistant/Digital_Assistant_Client/blob/dev/README.md#sign-in-and-where-the-config-lives
 [test]: https://github.com/Digital-Assistant/Digital_Assistant_Client/blob/dev/README.md#testing-a-change-locally
+[messages]: https://github.com/Digital-Assistant/Digital_Assistant_Client/blob/dev/docs/adr/0006-one-message-contract.md
 [agents]: https://github.com/Digital-Assistant/Digital_Assistant_Client/blob/dev/AGENTS.md
