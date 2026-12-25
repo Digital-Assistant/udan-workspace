@@ -30,6 +30,7 @@ from npm, and the Client CI guard `check-sdk-pin.sh` enforces it
 | Build settings | `environments/<build>.env`, schema in `environments/env.example`; public values only |
 | Sign-in | In the background worker: Keycloak authorization code + PKCE on the public client `udan-extension` |
 | Server calls | Through the SDK, with a bearer token and the `UDAN-Realm` header |
+| Stored sign-in | `chrome.storage.local`, one set each for TEST and PROD: `udaUserData-<env>` (session), `udanKeycloakTokens-<env>` (tokens) |
 | Extension origin | `chrome-extension://<extension-id>`; the Server's CORS settings must allow it |
 
 ## How it connects
@@ -49,9 +50,13 @@ flowchart LR
 The refresh token stays in the worker. The panel gets the short-lived access token only and asks the worker to
 renew it.
 
-Any script on a host page can send page events, so the content script checks them: each event has a fixed worker
-action and a checked shape, and a sign-in request needs a real click on the panel. A page can still request the access
-token. All message names are in one file, `src/messaging/contract.ts` ([Client ADR 0006][messages]).
+One build serves TEST and PROD, chosen at runtime. The worker keeps a session and tokens for each of the two, and
+runs its work for both in one queue, so tabs on different environments do not share a sign-in
+([Client ADR 0009][state]).
+
+Any script on a host page can send page events, so the content script checks them: each event maps to fixed worker
+actions and has a checked shape, and a sign-in request needs a real click on the panel. A page can still request the
+access token. All message names are in one file, `src/messaging/contract.ts` ([Client ADR 0006][messages]).
 
 ## Where to read more
 
@@ -59,6 +64,8 @@ token. All message names are in one file, `src/messaging/contract.ts` ([Client A
 |---|---|
 | Build, build settings, TEST or PROD at runtime, loading the extension | [`README.md`][readme] |
 | Sign-in paths, where tokens live, CORS needs | [`README.md`, "Sign-in and where the config lives"][signin] |
+| Entry points, panel folders, background worker parts | [`docs/architecture/overview.md`][architecture] |
+| Import rules between the panel folders | [Client ADR 0008][modules] |
 | Testing a change against a local stack | [`README.md`, "Testing a change locally"][test] |
 | Rules for AI agents, the public-repository rule | [`AGENTS.md`][agents] |
 
@@ -68,4 +75,7 @@ Cross-repository pages in this workspace: [authentication](../flows/auth-oidc.md
 [signin]: https://github.com/Digital-Assistant/Digital_Assistant_Client/blob/dev/README.md#sign-in-and-where-the-config-lives
 [test]: https://github.com/Digital-Assistant/Digital_Assistant_Client/blob/dev/README.md#testing-a-change-locally
 [messages]: https://github.com/Digital-Assistant/Digital_Assistant_Client/blob/dev/docs/adr/0006-one-message-contract.md
+[architecture]: https://github.com/Digital-Assistant/Digital_Assistant_Client/blob/dev/docs/architecture/overview.md
+[modules]: https://github.com/Digital-Assistant/Digital_Assistant_Client/blob/dev/docs/adr/0008-panel-module-structure.md
+[state]: https://github.com/Digital-Assistant/Digital_Assistant_Client/blob/dev/docs/adr/0009-state-ownership.md
 [agents]: https://github.com/Digital-Assistant/Digital_Assistant_Client/blob/dev/AGENTS.md

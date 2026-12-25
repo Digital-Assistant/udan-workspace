@@ -4,7 +4,8 @@ This page shows how a user signs in, and how the Server checks the token and pic
 engineer who changes sign-in in the Client or the SDK, or token handling in the Server.
 
 Sources: Server `config/CustomTenantResolver.java`, `config/RequireRealmFilter.java`, `users/CurrentUser.java` and
-`application.properties`; Client `src/browser-auth/LoginWithKeycloak.ts`; SDK `src/services/apiClient.ts`.
+`application.properties`; Client `src/browser-auth/LoginWithKeycloak.ts`, `src/worker/signIn.ts` and
+`src/worker/session.ts`; SDK `src/services/apiClient.ts`.
 
 ## Every request to the Server
 
@@ -57,7 +58,6 @@ sequenceDiagram
     participant K as Keycloak (client udan-extension)
     participant S as Server
     P->>W: UDASignIn (Sign-in button)
-    W->>S: GET /api/user/getsessionkey
     W->>K: launchWebAuthFlow /auth, silent, S256 challenge, state, nonce
     alt no Keycloak session
         K-->>W: error login_required
@@ -66,6 +66,9 @@ sequenceDiagram
     K-->>W: redirect to https://(extension id).chromiumapp.org/ with code
     W->>K: POST /token with code and code_verifier, no secret
     K-->>W: access, offline refresh and id tokens
+    opt no session key yet
+        W->>S: GET /api/user/getsessionkey
+    end
     W->>S: POST /api/user/checkauthid with bearer
     S-->>W: own user row, authsource keycloak, numeric id
     W->>S: POST /api/user/checkusersession with bearer
@@ -76,13 +79,16 @@ sequenceDiagram
     W-->>P: new access token
 ```
 
-- The worker's `POST /token` calls are cross-origin requests from `chrome-extension://<id>`. Keycloak must list that
-  origin in the client's web origins, or it sends no CORS header and Chrome drops the tokens. Browsers whose
-  extension origin is random per install (Firefox, Safari) need another mechanism:
+- The worker's `POST /token` and `POST /logout` calls are cross-origin requests from `chrome-extension://<id>`.
+  Keycloak must list that origin in the client's web origins, or it sends no CORS header and Chrome drops the answer.
+  Browsers whose extension origin is random per install (Firefox, Safari) need another mechanism:
   [ADR 0004](../adr/0004-extension-sign-in-across-browsers.md).
 - The refresh token is an offline token. It stays in the worker (`chrome.storage.local`) and never reaches the page.
-- Sign-out posts the refresh token to Keycloak's logout endpoint. That ends the offline session and the browser
-  session.
+- TEST and PROD each have their own session (`udaUserData-TEST`, `udaUserData-PROD`) and tokens
+  (`udanKeycloakTokens-TEST`, `udanKeycloakTokens-PROD`). The worker runs all its work in one queue; only the wait at
+  the sign-in window is outside it ([Client ADR 0009][client-state]).
+- Sign-out ends one environment, the one of the tab that asks. It posts that refresh token to Keycloak's logout
+  endpoint, which ends the offline session and the browser session.
 - A page load makes no Keycloak request for a signed-out user. The extension runs no `check-sso`.
 - The Client's [`README.md`, "Sign-in and where the config lives"][client-signin] has the error codes and the
   token storage details.
@@ -102,5 +108,6 @@ accepting such tokens (rule 4b) until no old client is left; then `udan.auth.leg
 
 [server-config]: https://github.com/Digital-Assistant/Digital-Assistant-Server/blob/dev/README.md#configuration
 [client-signin]: https://github.com/Digital-Assistant/Digital_Assistant_Client/blob/dev/README.md#sign-in-and-where-the-config-lives
+[client-state]: https://github.com/Digital-Assistant/Digital_Assistant_Client/blob/dev/docs/adr/0009-state-ownership.md
 [sdk-auth]: https://github.com/Digital-Assistant/Digital-Assistant-SDK/blob/dev/docs/adr/0003-authentication.md
 [server-tenant]: https://github.com/Digital-Assistant/Digital-Assistant-Server/blob/dev/docs/adr/0002-tenant-from-udan-realm-header.md

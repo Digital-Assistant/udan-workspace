@@ -14,7 +14,10 @@ and does not guess. The decision behind it is [ADR 0005](adr/0005-sdk-dev-loop-a
 | Backend it talks to | The local stack from `./udan` | The TEST backend | The PROD backend (named by role only: no hostnames in this repository) |
 | Who approves | Nobody | The developer | Reviewers on the GitHub environment `production`; npm 2FA for SDK `latest` |
 | Guard that runs | None | `check-sdk-pin.sh --tier test` | `check-sdk-pin.sh --tier prod` |
-| Rollback | Not documented yet | Not documented yet | Not documented yet |
+| Rollback | Reload or remove the unpacked extension | `Deploy to TEST` with an older `version`; for the TEST store item not documented yet | Not documented yet |
+
+One Client build serves TEST and PROD: the environment is chosen at runtime, and the extension keeps a separate
+sign-in for each ([Client `README.md`, "TEST or PROD at runtime"][client-runtime]).
 
 ## The SDK in each tier
 
@@ -57,6 +60,7 @@ flowchart LR
 | SDK decisions | [SDK ADR index][sdk-adr] |
 
 [client-readme]: https://github.com/Digital-Assistant/Digital_Assistant_Client/blob/dev/README.md
+[client-runtime]: https://github.com/Digital-Assistant/Digital_Assistant_Client/blob/dev/README.md#test-or-prod-at-runtime
 [client-agents]: https://github.com/Digital-Assistant/Digital_Assistant_Client/blob/dev/AGENTS.md
 [client-adr]: https://github.com/Digital-Assistant/Digital_Assistant_Client/blob/dev/docs/adr/README.md
 [sdk-release]: https://github.com/Digital-Assistant/Digital-Assistant-SDK/blob/dev/RELEASE_PROCESS.md
